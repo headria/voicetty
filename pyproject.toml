@@ -12,11 +12,18 @@ license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = ["voice", "dictation", "speech-to-text", "whisper", "terminal", "pty", "claude-code", "cli"]
 classifiers = [
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
+  "Environment :: MacOS X",
   "Intended Audience :: Developers",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
   "Topic :: Terminals",
 ]
@@ -32,9 +39,13 @@ voicetty = "voicetty.cli:main"
 [project.urls]
 Homepage = "https://github.com/headria/voicetty"
 Issues = "https://github.com/headria/voicetty/issues"
+Changelog = "https://github.com/headria/voicetty/blob/main/CHANGELOG.md"
 
 [tool.hatch.version]
 path = "src/voicetty/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/macos/build", "/.github", "/docs"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/voicetty"]

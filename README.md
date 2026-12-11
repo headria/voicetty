@@ -8,11 +8,12 @@ and AI coding agents like **Claude Code**, **Codex CLI**, **Gemini CLI** and **a
 Local and private by default · Words appear while you speak · No dependencies
 
 [![CI](https://github.com/headria/voicetty/actions/workflows/ci.yml/badge.svg)](https://github.com/headria/voicetty/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/headria/voicetty/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/voicetty)](https://pypi.org/project/voicetty/)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
 ![macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
 
-<img src="docs/demo.svg" alt="voicetty typing a spoken request into Claude Code, with a red LIVE status bar and mic level meter" width="760">
+<img src="https://cdn.jsdelivr.net/gh/headria/voicetty@main/docs/demo.svg" alt="voicetty typing a spoken request into Claude Code, with a red LIVE status bar and mic level meter" width="760">
 
 </div>
 
@@ -60,7 +61,7 @@ Press <kbd>Ctrl</kbd>+<kbd>]</kbd>, talk, and watch your words appear on the pro
 
 ```bash
 brew install ffmpeg whisper-cpp
-uv tool install git+https://github.com/headria/voicetty     # or: pipx install git+https://github.com/headria/voicetty
+uv tool install voicetty                                    # or: pipx install voicetty
 voicetty setup                                              # downloads the speech model (~150 MB, once)
 voicetty claude                                             # or just `voicetty` for your whole shell
 ```
@@ -74,7 +75,7 @@ The first time you record, macOS asks you to allow microphone access for your te
 sudo apt install ffmpeg                                     # or your distro's equivalent
 # build whisper.cpp (puts whisper-cli in build/bin; add it to PATH):
 #   https://github.com/ggml-org/whisper.cpp#quick-start
-pipx install git+https://github.com/headria/voicetty
+pipx install voicetty                                       # or: uv tool install voicetty
 voicetty setup && voicetty
 ```
 
@@ -134,7 +135,7 @@ git commit -m "$(voicetty dictate)"
 ```
 
 Prefer keybindings in your terminal emulator instead of a wrapper? See
-[`integrations/`](integrations/) for WezTerm, Kitty and tmux.
+[`integrations/`](https://github.com/headria/voicetty/tree/main/integrations) for WezTerm, Kitty and tmux.
 
 ## ⚙️ Configuration
 
@@ -227,7 +228,8 @@ your words.
 
 ## 🗺️ Roadmap
 
-- [ ] Homebrew formula and PyPI release
+- [x] PyPI release
+- [ ] Homebrew formula
 - [ ] Voice activity detection: auto-stop when you stop talking
 - [ ] Hold-to-talk on terminals that report key releases (kitty protocol)
 - [ ] Persistent whisper server for even lower latency
@@ -236,7 +238,7 @@ your words.
 
 ## 🤝 Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). The test suite needs no
+Issues and pull requests are welcome. See [CONTRIBUTING.md](https://github.com/headria/voicetty/blob/main/CONTRIBUTING.md). The test suite needs no
 microphone:
 
 ```bash
@@ -247,4 +249,4 @@ If voicetty saves you typing, a ⭐ helps other people find it.
 
 ## 📄 License
 
-[MIT](LICENSE)
+[MIT](https://github.com/headria/voicetty/blob/main/LICENSE)
