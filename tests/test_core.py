@@ -150,3 +150,47 @@ def test_control_commands():
     s.handle_command("send")
     assert s.state is State.TRANSCRIBING and s.submit_after
     assert s.handle_command("bogus").startswith("error")
+
+
+def test_debug_log_never_contains_typed_characters(monkeypatch):
+    monkeypatch.setenv("VOICETTY_DEBUG", "1")
+    s = _session()
+    lines = []
+    s.log = lines.append
+    s.filter_input(b"hunter2\r")
+    assert lines and all("hunter2" not in line for line in lines)
+    assert "control bytes: 0d" in lines[0]
+
+
+def test_socket_send_never_presses_enter_on_its_own():
+    s = _session()
+    assert s.handle_command("send") == "error not dictating"
+    assert s.pending == []
+
+
+def _fake_download(monkeypatch, payload):
+    import io
+    from voicetty import transcribe as t
+
+    class Resp(io.BytesIO):
+        headers = {"Content-Length": str(len(payload))}
+
+    monkeypatch.setattr(t.urllib.request, "urlopen", lambda url, timeout=0: Resp(payload))
+    return t
+
+
+def test_model_download_rejects_bad_checksum(monkeypatch, tmp_path):
+    t = _fake_download(monkeypatch, b"not the real model")
+    with pytest.raises(t.TranscribeError, match="checksum mismatch"):
+        t.download_model("tiny.en", tmp_path, progress=lambda *_: None)
+    assert list(tmp_path.iterdir()) == []  # nothing left behind
+
+
+def test_model_download_accepts_good_checksum(monkeypatch, tmp_path):
+    import hashlib
+    payload = b"pretend model bytes"
+    t = _fake_download(monkeypatch, payload)
+    monkeypatch.setitem(t.MODEL_SHA256, "tiny.en", hashlib.sha256(payload).hexdigest())
+    path = t.download_model("tiny.en", tmp_path, progress=lambda *_: None)
+    assert path.read_bytes() == payload
+    assert "/resolve/" + t.MODEL_REPO_COMMIT + "/" in t.MODEL_URL.format(commit=t.MODEL_REPO_COMMIT, name="x")

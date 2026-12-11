@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -13,9 +14,24 @@ from pathlib import Path
 
 from .config import MODELS_DIR, Config
 
-MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-{name}.bin"
-KNOWN_MODELS = ["tiny", "tiny.en", "base", "base.en", "small", "small.en",
-                "medium", "medium.en", "large-v3", "large-v3-turbo"]
+# Models are downloaded from a fixed commit of the whisper.cpp model repository and checked
+# against these SHA-256 hashes (from Hugging Face's LFS records), so a tampered or corrupted
+# file is rejected.
+MODEL_REPO_COMMIT = "5359861c739e955e79d9a303bcbc70fb988958b1"
+MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/resolve/{commit}/ggml-{name}.bin"
+MODEL_SHA256 = {
+    "tiny": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    "tiny.en": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+    "base": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    "base.en": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
+    "small": "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    "small.en": "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+    "medium": "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+    "medium.en": "cc37e93478338ec7700281a7ac30a10128929eb8f427dda2e865faa8f6da4356",
+    "large-v3": "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+    "large-v3-turbo": "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+}
+KNOWN_MODELS = list(MODEL_SHA256)
 
 
 class TranscribeError(RuntimeError):
@@ -139,26 +155,46 @@ def _openai(wav: str, cfg: Config) -> str:
         raise TranscribeError(f"API unreachable: {e.reason}") from e
 
 
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1 << 20):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def download_model(name: str, dest_dir: Path = MODELS_DIR, progress=print) -> Path:
-    if name not in KNOWN_MODELS:
+    if name not in MODEL_SHA256:
         raise TranscribeError(f"unknown model {name!r}; choose from: {', '.join(KNOWN_MODELS)}")
+    expected = MODEL_SHA256[name]
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / f"ggml-{name}.bin"
     if dest.is_file():
-        progress(f"already downloaded: {dest}")
-        return dest
-    url = MODEL_URL.format(name=name)
+        if file_sha256(dest) == expected:
+            progress(f"already downloaded and verified: {dest}")
+            return dest
+        progress(f"{dest} does not match its checksum; downloading it again")
+    url = MODEL_URL.format(commit=MODEL_REPO_COMMIT, name=name)
     tmp = dest.with_suffix(".part")
     progress(f"downloading {url}")
-    with urllib.request.urlopen(url, timeout=60) as resp, tmp.open("wb") as fh:
-        total = int(resp.headers.get("Content-Length") or 0)
-        done = 0
-        while chunk := resp.read(1 << 20):
-            fh.write(chunk)
-            done += len(chunk)
-            if total:
-                print(f"\r  {done * 100 // total:3d}%  {done >> 20} / {total >> 20} MB", end="", flush=True)
-    print()
+    h = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp, tmp.open("wb") as fh:
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            while chunk := resp.read(1 << 20):
+                fh.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                if total:
+                    print(f"\r  {done * 100 // total:3d}%  {done >> 20} / {total >> 20} MB", end="", flush=True)
+        print()
+        if h.hexdigest() != expected:
+            raise TranscribeError(f"checksum mismatch for {name}: expected {expected}, got {h.hexdigest()}; "
+                                  "the download was corrupted or tampered with, so it was deleted")
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     os.replace(tmp, dest)
-    progress(f"saved {dest}")
+    progress(f"verified (sha256 {expected[:12]}…) and saved {dest}")
     return dest

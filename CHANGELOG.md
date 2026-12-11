@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.1
+
+Security hardening.
+
+- `VOICETTY_DEBUG=1` no longer logs typed characters; only control bytes (hotkey, Enter, Esc) are
+  recorded, so passwords can't end up in the log.
+- `voicetty setup` downloads models from a pinned commit and verifies a pinned SHA-256 hash; a
+  corrupted or tampered file is rejected and deleted. Existing models are verified too.
+- The control socket's `send` command only presses Enter for text being dictated; it no longer sends
+  Enter when idle.
+- Added SECURITY.md with the security model and how to report vulnerabilities.
+
 ## 0.1.0
 
 First release.

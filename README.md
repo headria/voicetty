@@ -218,6 +218,11 @@ locally. Only the `openai` backend sends audio, and only if you configure it.
 **Does it work with Claude Code / Codex / Gemini CLI / aider / vim?** Yes. Anything that runs in a
 terminal: `voicetty <command>`.
 
+**Is it safe on a server?** You usually don't need it there: run `voicetty ssh me@server` on your
+laptop, and only text crosses the wire. If you do install it on a server, it opens no network ports,
+never runs anything on its own, and its control socket is private to your user. See
+[SECURITY.md](https://github.com/headria/voicetty/blob/main/SECURITY.md) for the full security model.
+
 **Windows?** Not yet (it needs ConPTY support). WSL works like Linux. Contributions welcome!
 
 **The hotkey does nothing.** Your terminal may capture <kbd>Ctrl</kbd>+<kbd>]</kbd>. Try

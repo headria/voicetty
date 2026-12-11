@@ -506,10 +506,10 @@ class Session:
         elif cmd == "stop":
             self.stop()
         elif cmd == "send":
+            # Only ever presses Enter for text voicetty just dictated, never on its own.
             if self.state is State.IDLE:
-                self.pending.append((time.monotonic(), b"\r"))
-            else:
-                self.stop(submit=True)
+                return "error not dictating"
+            self.stop(submit=True)
         elif cmd == "cancel":
             if self.state is State.RECORDING:
                 self.cancel()
@@ -523,7 +523,10 @@ class Session:
     def filter_input(self, data: bytes) -> bytes:
         """Act on the hotkey, Esc and Enter during dictation; return the bytes to forward."""
         if os.environ.get("VOICETTY_DEBUG"):
-            self.log(f"input {data!r}")
+            # Only control bytes (hotkeys, Enter, Esc) are logged, never typed characters,
+            # so passwords and other secrets can't end up in the log.
+            controls = " ".join(f"{b:02x}" for b in data if b < 0x20 or b == 0x7F)
+            self.log(f"input {len(data)} bytes; control bytes: {controls or 'none'}")
         if self.state is State.RECORDING and data == ESC:
             self.cancel()
             return b""
