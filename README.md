@@ -49,8 +49,19 @@ voxterm -e claude          # press Enter automatically after the text is inserte
 | `ctrl-]` again | stop, transcribe, insert the text |
 | `Esc` (while recording) | cancel |
 
-Status is shown in the window title (`● listening`, `… transcribing`) with a short sound on macOS,
-so nothing is drawn over your program's screen.
+A status bar on the bottom row shows what's happening:
+
+```
+ voxterm · ctrl-] to talk                                   idle
+ ● REC 0:03 ▁▃▆█▅▂   ctrl-] = insert · Esc = cancel         recording, with a live mic level meter
+ ⠹ transcribing…                                            converting speech to text
+ ✓ inserted 7 words · press Enter to send                   done
+```
+
+If the meter stays flat while you talk, it says so: usually microphone permission for your terminal
+app (System Settings → Privacy & Security → Microphone). The bar reserves the bottom row the way tmux
+does, so your program's output never overlaps it. Turn it off with `status_bar = false`. Problems are
+logged (without your words) to `~/.local/state/voxterm/voxterm.log`.
 
 ### One-shot dictation
 

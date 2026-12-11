@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import array
+import math
 import wave
 
 from .config import Config
@@ -37,7 +39,9 @@ class Recorder:
                 fmt = "pulse" if shutil.which("pactl") else "alsa"
                 src = ["-f", fmt, "-i", self.cfg.input_device]
             return [exe, "-hide_banner", "-loglevel", "error", "-y",
-                    *src, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", out]
+                    *src, "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                    # flush every packet so the live level meter can read the growing file
+                    "-flush_packets", "1", "-fflags", "+bitexact", out]
         if kind == "sox":
             exe = shutil.which("rec") or shutil.which("sox")
             if not exe:
@@ -62,6 +66,29 @@ class Recorder:
             err = self.proc.stderr.read().decode(errors="replace").strip() if self.proc.stderr else ""
             self.proc = None
             raise RecorderError(f"recorder failed to start: {err or 'unknown error'}")
+
+    def level(self, window: float = 0.12) -> float | None:
+        """Loudness of the last `window` seconds in dBFS (about -90 silent .. 0 max), None if unknown."""
+        if self.cfg.recorder == "fake" or not self.path:
+            return None
+        try:
+            size = os.path.getsize(self.path)
+            n = int(16000 * window) * 2
+            if size < 44 + n:
+                return None
+            with open(self.path, "rb") as fh:
+                fh.seek((size - n) & ~1)
+                raw = fh.read(n)
+        except OSError:
+            return None
+        samples = array.array("h")
+        samples.frombytes(raw[: len(raw) & ~1])
+        if sys.byteorder == "big":
+            samples.byteswap()
+        if not samples:
+            return None
+        rms = math.sqrt(sum(x * x for x in samples) / len(samples))
+        return 20 * math.log10(max(rms, 1.0) / 32768)
 
     def stop(self) -> str:
         """Stop recording and return the WAV path."""

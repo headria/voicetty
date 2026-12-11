@@ -21,6 +21,7 @@ CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "voxterm"
 DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "voxterm"
 MODELS_DIR = DATA_DIR / "models"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
+LOG_FILE = _xdg("XDG_STATE_HOME", ".local/state") / "voxterm" / "voxterm.log"
 
 
 def default_input_device() -> str:
@@ -51,7 +52,9 @@ class Config:
     recorder: str = "ffmpeg"
     # Input device for the recorder. macOS: ":default" (system input) or ":0", ":1", ... (see `voxterm devices`).
     input_device: str = field(default_factory=default_input_device)
-    # Show state in the terminal window title.
+    # Show a status bar on the bottom row (recording timer, mic level, errors).
+    status_bar: bool = True
+    # Also show state in the terminal window title.
     title_status: bool = True
     # Play short sounds when recording starts/stops (macOS only).
     sounds: bool = True
@@ -101,6 +104,7 @@ model = "base.en"        # tiny, base, small, medium, large-v3-turbo (+ ".en" va
 language = "auto"        # "en", "fa", "de", ... or "auto"
 recorder = "ffmpeg"      # ffmpeg | sox
 input_device = "{device}"
+status_bar = true       # bottom-row status bar with recording timer and mic level
 title_status = true
 sounds = true
 prompt = "{prompt}, kubectl, pytest"   # vocabulary hint: add your tools and project names

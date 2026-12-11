@@ -1,9 +1,12 @@
 """Drive the real wrapper inside a pseudo-terminal, with fake audio, around `cat`."""
 
+import fcntl
 import os
 import pty
 import select
+import struct
 import sys
+import termios
 import time
 
 SRC = os.path.join(os.path.dirname(__file__), "..", "src")
@@ -35,15 +38,19 @@ def test_dictation_reaches_child():
         env.pop("VOXTERM", None)
         os.execvpe(sys.executable, [sys.executable, "-m", "voxterm", "cat"], env)
     try:
-        _read_until(fd, b"to talk")
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        startup = _read_until(fd, b"to talk")
         time.sleep(0.3)
         os.write(fd, b"typed\r")
-        _read_until(fd, b"typed")
+        startup += _read_until(fd, b"typed")
+        assert b"\x1b[1;23r" in startup   # bottom row reserved via scroll region
         os.write(fd, b"\x1d")          # start "recording"
         time.sleep(0.2)
         os.write(fd, b"\x1d")          # stop -> fake transcript is inserted
         out = _read_until(fd, b"echo hello world")
+        assert b"REC 0:0" in out       # status bar showed the recording state
         assert b"\x1d" not in out      # hotkey never reaches the child
+        assert b"inserted 3 words" in out
         os.write(fd, b"\r\x04")        # end cat
         # Keep reading while waiting: like a real terminal, so the wrapper can flush on exit.
         end = time.time() + 5

@@ -3,6 +3,9 @@
 Everything you type is passed through unchanged, except the hotkey. Press it once to
 start recording, press it again to stop; the transcript is then sent to the program
 as if you had typed (or pasted) it. Press Esc while recording to cancel.
+
+The bottom row of the terminal is reserved for a status bar (like tmux): the program
+is told the screen is one row shorter, and a scroll region keeps its output above it.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import fcntl
 import os
 import pty
 import queue
+import re
 import select
 import signal
 import struct
@@ -23,7 +27,7 @@ import threading
 import time
 import tty
 
-from .config import Config
+from .config import LOG_FILE, Config
 from .keys import parse_hotkey
 from .recorder import Recorder, RecorderError
 from .transcribe import TranscribeError, transcribe
@@ -32,6 +36,13 @@ BRACKETED_ON = b"\x1b[?2004h"
 BRACKETED_OFF = b"\x1b[?2004l"
 PASTE_START, PASTE_END = b"\x1b[200~", b"\x1b[201~"
 ESC = b"\x1b"
+DECSTBM = re.compile(rb"\x1b\[(\d*)(?:;(\d*))?r")
+RIS = b"\x1bc"
+
+METER = " ▁▂▃▄▅▆▇█"
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+QUIET_DB = -55.0      # below this the mic is effectively hearing nothing
+NO_SOUND_AFTER = 2.5  # seconds of silence before suggesting a mic/permission problem
 
 
 class State(enum.Enum):
@@ -59,12 +70,35 @@ def _write_all(fd: int, data: bytes) -> None:
         data = data[n:]
 
 
-def _copy_winsize(src: int, dst: int) -> None:
+def _get_winsize(fd: int) -> tuple[int, int]:
     try:
-        size = fcntl.ioctl(src, termios.TIOCGWINSZ, b"\0" * 8)
-        fcntl.ioctl(dst, termios.TIOCSWINSZ, size)
+        rows, cols, _, _ = struct.unpack("HHHH", fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8))
+        return rows, cols
+    except OSError:
+        return 0, 0
+
+
+def _set_winsize(fd: int, rows: int, cols: int) -> None:
+    try:
+        fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     except OSError:
         pass
+
+
+class Log:
+    """Tiny append-only debug log (never contains transcripts or keystrokes)."""
+
+    def __init__(self) -> None:
+        self.fh = None
+        try:
+            LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            self.fh = LOG_FILE.open("a", buffering=1)
+        except OSError:
+            pass
+
+    def __call__(self, msg: str) -> None:
+        if self.fh:
+            self.fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
 
 
 class Session:
@@ -79,12 +113,23 @@ class Session:
         self.bracketed = False
         self.master_fd = -1
         self.title_pushed = False
-        self.title_restore_at: float | None = None
         self.pending: list[tuple[float, bytes]] = []  # (when, bytes for the child)
         self.child_pid = 0
         self.child_status: int | None = None
+        self.log = Log()
+        # status bar
+        self.bar = False
+        self.rows = self.cols = 0
+        self.bar_dirty = True
+        self.last_output = 0.0
+        self.last_bar = ""
+        self.flash: tuple[str, str, float] | None = None  # (style, text, until)
+        self.rec_started = 0.0
+        self.levels: list[float] = []
+        self.last_loud = 0.0
+        self.resized = False
 
-    # -- status feedback --------------------------------------------------------
+    # -- feedback ---------------------------------------------------------------
     def _title(self, text: str | None) -> None:
         if not self.cfg.title_status:
             return
@@ -105,42 +150,179 @@ class Session:
                 subprocess.Popen(["afplay", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
 
+    def _flash(self, style: str, text: str, seconds: float = 5.0) -> None:
+        self.flash = (style, text, time.monotonic() + seconds)
+        self.bar_dirty = True
+
     def _error(self, msg: str) -> None:
+        self.log(f"error: {msg}")
         _write_all(self.out_fd, b"\x07")
-        self._title(f"voxterm: {msg}")
-        self.title_restore_at = time.monotonic() + 4
+        self._title(None)
+        self._flash("error", f"✗ {msg}", 8.0)
+        if not self.bar:  # no status bar: fall back to the window title
+            self._title(f"voxterm: {msg}")
+
+    # -- status bar ---------------------------------------------------------------
+    def _bar_setup(self) -> None:
+        """Reserve the bottom row: shrink the child's screen and set a scroll region above it."""
+        rows, cols = _get_winsize(self.in_fd)
+        self.rows, self.cols = rows, cols
+        self.bar = self.cfg.status_bar and rows >= 4 and cols >= 20 and os.isatty(self.out_fd)
+        if not self.bar:
+            if rows and cols:
+                _set_winsize(self.master_fd, rows, cols)
+            return
+        _set_winsize(self.master_fd, rows - 1, cols)
+        # If the cursor is on the last row, scroll everything up one line first.
+        _write_all(self.out_fd, b"\r\n\x1b[1A" + self._region())
+        self.bar_dirty = True
+
+    def _region(self) -> bytes:
+        return b"\x1b7\x1b[1;%dr\x1b8" % (self.rows - 1)
+
+    def _bar_teardown(self) -> None:
+        if self.bar:
+            _write_all(self.out_fd, b"\x1b7\x1b[r\x1b[%d;1H\x1b[0m\x1b[2K\x1b8" % self.rows)
+            self.bar = False
+
+    def filter_output(self, data: bytes) -> bytes:
+        """Keep the child inside its scroll region (it may try to reset it to the full screen)."""
+        if not self.bar:
+            return data
+        limit = self.rows - 1
+
+        def clamp(m: re.Match) -> bytes:
+            top = m.group(1) or b"1"
+            bottom = int(m.group(2) or limit)
+            return b"\x1b[%s;%dr" % (top, min(bottom, limit))
+
+        data = DECSTBM.sub(clamp, data)
+        if RIS in data:
+            data += self._region()
+        return data
+
+    def _bar_text(self, now: float) -> tuple[str, str]:
+        key = self.cfg.hotkey
+        if self.state is State.RECORDING:
+            secs = int(now - self.rec_started)
+            meter = "".join(METER[min(8, max(0, int((db - QUIET_DB) / 5)))] if db is not None else "·"
+                            for db in self.levels[-12:]).ljust(12, " ")
+            hint = f"{key} = insert · Esc = cancel"
+            if now - self.last_loud > NO_SOUND_AFTER and now - self.rec_started > NO_SOUND_AFTER:
+                if any(db is not None for db in self.levels):
+                    hint = "no sound: check mic & Privacy > Microphone"
+            return "rec", f" ● REC {secs // 60}:{secs % 60:02d} {meter} {hint} "
+        if self.state is State.TRANSCRIBING:
+            spin = SPINNER[int(now * 10) % len(SPINNER)]
+            return "busy", f" {spin} transcribing… "
+        if self.flash and now < self.flash[2]:
+            return self.flash[0], " " + self.flash[1] + " "
+        return "idle", f" voxterm · {key} to talk "
+
+    _STYLES = {
+        "idle": b"\x1b[0;2m",            # dim
+        "rec": b"\x1b[0;1;97;41m",       # bold white on red
+        "busy": b"\x1b[0;1;30;43m",      # black on yellow
+        "ok": b"\x1b[0;1;30;42m",        # black on green
+        "error": b"\x1b[0;1;97;41m",
+    }
+
+    def _draw_bar(self, now: float) -> None:
+        style, text = self._bar_text(now)
+        if len(text) > self.cols - 1:
+            text = text[: self.cols - 2] + "…"
+        key = style + text
+        if key == self.last_bar and not self.bar_dirty:
+            return
+        self.last_bar, self.bar_dirty = key, False
+        _write_all(self.out_fd, b"\x1b7\x1b[%d;1H\x1b[0m\x1b[2K" % self.rows
+                   + self._STYLES[style] + text.encode() + b"\x1b[0m\x1b8")
+
+    def _tick_bar(self, now: float) -> None:
+        if self.state is State.RECORDING:
+            db = self.recorder.level()
+            self.levels.append(db)
+            del self.levels[:-12]
+            if db is not None and db > QUIET_DB:
+                self.last_loud = now
+        if self.flash and now >= self.flash[2]:
+            self.flash = None
+            self.bar_dirty = True
+        # Only draw while the program is quiet, so we never land inside its escape sequences.
+        if self.bar and now - self.last_output >= 0.03:
+            self._draw_bar(now)
+
+    def _on_resize(self) -> None:
+        rows, cols = _get_winsize(self.in_fd)
+        if not self.bar:
+            if rows and cols:
+                _set_winsize(self.master_fd, rows, cols)
+            return
+        self.rows, self.cols = rows, cols
+        _set_winsize(self.master_fd, max(1, rows - 1), cols)
+        _write_all(self.out_fd, self._region())
+        self.bar_dirty = True
 
     # -- state machine ------------------------------------------------------------
     def toggle(self) -> None:
+        self.log(f"hotkey pressed (state={self.state.value})")
         if self.state is State.IDLE:
             try:
                 self.recorder.start()
             except RecorderError as e:
                 self._error(str(e))
                 return
+            self.log("recording started")
             self.state = State.RECORDING
-            self.title_restore_at = None
-            self._title("● voxterm: listening… (hotkey = done, Esc = cancel)")
+            self.rec_started = self.last_loud = time.monotonic()
+            self.levels = []
+            self.flash = None
+            self._title("● voxterm: listening…")
             self._sound("Tink")
         elif self.state is State.RECORDING:
+            self.log(f"recording stopped after {time.monotonic() - self.rec_started:.1f}s")
             self.state = State.TRANSCRIBING
             self._title("… voxterm: transcribing")
             self._sound("Pop")
             threading.Thread(target=self._finish, daemon=True).start()
         else:
             _write_all(self.out_fd, b"\x07")  # busy
+        self.bar_dirty = True
 
     def cancel(self) -> None:
+        self.log("recording cancelled")
         self.recorder.cancel()
         self.state = State.IDLE
         self._title(None)
         self._sound("Funk")
+        self._flash("idle", "cancelled", 2.0)
+
+    def _prewarm(self) -> None:
+        """Run whisper once on silence so the first real dictation doesn't pay GPU/model warm-up."""
+        if self.cfg.backend != "whisper-cpp":
+            return
+        import tempfile
+        from .recorder import _write_silence
+        fd, path = tempfile.mkstemp(prefix="voxterm-warm-", suffix=".wav")
+        os.close(fd)
+        t0 = time.monotonic()
+        try:
+            _write_silence(path, 1.0)
+            transcribe(path, self.cfg)
+            self.log(f"prewarm done in {time.monotonic() - t0:.2f}s")
+        except Exception as e:
+            self.log(f"prewarm failed: {e}")  # the real attempt will show the error
+        finally:
+            os.unlink(path)
 
     def _finish(self) -> None:
+        t0 = time.monotonic()
         try:
             wav = self.recorder.stop()
             try:
-                self.results.put(("ok", transcribe(wav, self.cfg)))
+                text = transcribe(wav, self.cfg)
+                self.log(f"transcribed {len(text.split())} words in {time.monotonic() - t0:.2f}s")
+                self.results.put(("ok", text))
             finally:
                 self.recorder.cleanup()
         except (RecorderError, TranscribeError) as e:
@@ -153,17 +335,21 @@ class Session:
         while not self.results.empty():
             kind, text = self.results.get()
             self.state = State.IDLE
+            self.bar_dirty = True
             if kind == "error":
                 self._error(text)
                 continue
             self._title(None)
             payload = sanitize(text)
             if not payload:
-                self._error("heard nothing")
+                self._error("heard nothing: speak closer, or check `voxterm devices`")
                 continue
             if self.bracketed:
                 payload = PASTE_START + payload + PASTE_END
             _write_all(self.master_fd, payload)
+            words = len(text.split())
+            self._flash("ok", f"✓ inserted {words} word{'s' if words != 1 else ''}"
+                        + ("" if self.cfg.auto_enter else " · press Enter to send"), 3.0)
             if self.cfg.auto_enter:
                 # A short gap so TUIs finish handling the paste before Enter arrives.
                 self.pending.append((time.monotonic() + 0.08, b"\r"))
@@ -171,6 +357,8 @@ class Session:
     # -- byte streams -------------------------------------------------------------
     def filter_input(self, data: bytes) -> bytes:
         """Remove hotkey presses from user input (acting on them); return what to forward."""
+        if os.environ.get("VOXTERM_DEBUG"):
+            self.log(f"input {data!r}")
         if self.state is State.RECORDING and data == ESC:
             self.cancel()
             return b""
@@ -196,6 +384,8 @@ class Session:
 
     # -- main loop ----------------------------------------------------------------
     def run(self, argv: list[str]) -> int:
+        self.log(f"start {argv[0]!r} hotkey={self.cfg.hotkey} backend={self.cfg.backend} "
+                 f"model={self.cfg.model} device={self.cfg.input_device}")
         pid, self.master_fd = pty.fork()
         if pid == 0:  # child
             os.environ["VOXTERM"] = "1"
@@ -206,20 +396,27 @@ class Session:
             os._exit(127)
 
         self.child_pid = pid
+        threading.Thread(target=self._prewarm, daemon=True).start()
         # macOS select() does not always report the pty closing, so also watch SIGCHLD.
         old_chld = signal.signal(signal.SIGCHLD, lambda *_: os.write(self.wake_w, b"c"))
         is_tty = os.isatty(self.in_fd)
         saved = termios.tcgetattr(self.in_fd) if is_tty else None
         old_winch = None
         if is_tty:
-            _copy_winsize(self.in_fd, self.master_fd)
-            old_winch = signal.signal(signal.SIGWINCH, lambda *_: _copy_winsize(self.in_fd, self.master_fd))
+            self._bar_setup()
+
+            def on_winch(*_):
+                self.resized = True
+                os.write(self.wake_w, b"w")
+
+            old_winch = signal.signal(signal.SIGWINCH, on_winch)
             tty.setraw(self.in_fd)
         try:
             self._loop()
         finally:
             if self.state is State.RECORDING:
                 self.recorder.cancel()
+            self._bar_teardown()
             self._title(None)
             if saved is not None:
                 termios.tcsetattr(self.in_fd, termios.TCSAFLUSH, saved)
@@ -229,6 +426,7 @@ class Session:
             os.close(self.master_fd)
         if self.child_status is None:
             _, self.child_status = os.waitpid(pid, 0)
+        self.log("exit")
         return os.waitstatus_to_exitcode(self.child_status)
 
     def _child_exited(self) -> bool:
@@ -252,15 +450,17 @@ class Session:
                 return
             if not data:
                 return
-            _write_all(self.out_fd, data)
+            _write_all(self.out_fd, self.filter_output(data))
 
     def _loop(self) -> None:
         fds = [self.in_fd, self.master_fd, self.wake_r]
         while True:
             now = time.monotonic()
             deadlines = [t for t, _ in self.pending]
-            if self.title_restore_at:
-                deadlines.append(self.title_restore_at)
+            if self.bar and (self.bar_dirty or self.flash or self.state is not State.IDLE):
+                deadlines.append(now + 0.1)  # animate / redraw
+            elif self.state is State.RECORDING:
+                deadlines.append(now + 0.1)
             timeout = max(0.0, min(deadlines) - now) if deadlines else None
             try:
                 ready, _, _ = select.select(fds, [], [], timeout)
@@ -277,7 +477,9 @@ class Session:
                 if not data:
                     return
                 self.track_output(data)
-                _write_all(self.out_fd, data)
+                _write_all(self.out_fd, self.filter_output(data))
+                self.last_output = time.monotonic()
+                self.bar_dirty = True  # the program may have cleared the screen
 
             if self.in_fd in ready:
                 data = os.read(self.in_fd, 4096)
@@ -290,6 +492,9 @@ class Session:
 
             if self.wake_r in ready:
                 os.read(self.wake_r, 64)
+                if self.resized:
+                    self.resized = False
+                    self._on_resize()
                 self._deliver()
                 if self._child_exited():
                     self._drain_child()
@@ -300,9 +505,7 @@ class Session:
             self.pending = [(t, b) for t, b in self.pending if t > now]
             for b in due:
                 _write_all(self.master_fd, b)
-            if self.title_restore_at and now >= self.title_restore_at:
-                self.title_restore_at = None
-                self._title(None)
+            self._tick_bar(now)
 
 
 def run(argv: list[str], cfg: Config) -> int:

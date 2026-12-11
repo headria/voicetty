@@ -69,3 +69,22 @@ def test_prompt_echo_is_treated_as_silence():
     assert transcribe("unused.wav", cfg) == "git"
     cfg.fake_text = "git status please"
     assert transcribe("unused.wav", cfg) == "git status please"
+
+
+def test_child_cannot_take_over_status_row():
+    s = _session()
+    s.bar, s.rows, s.cols = True, 24, 80
+    assert s.filter_output(b"a\x1b[rb") == b"a\x1b[1;23rb"
+    assert s.filter_output(b"\x1b[5;30r") == b"\x1b[5;23r"
+    assert s.filter_output(b"\x1b[2;10r") == b"\x1b[2;10r"
+    assert s.filter_output(b"\x1bc").endswith(b"\x1b[1;23r\x1b8")
+
+
+def test_status_bar_text():
+    from voxterm.wrapper import State
+    s = _session()
+    s.cols = 80
+    assert "ctrl-] to talk" in s._bar_text(0)[1]
+    s.state, s.rec_started, s.last_loud, s.levels = State.RECORDING, 0.0, 0.0, [-20.0, -60.0]
+    style, text = s._bar_text(65.0)
+    assert style == "rec" and "REC 1:05" in text and "no sound" in text
