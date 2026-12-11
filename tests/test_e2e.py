@@ -68,3 +68,72 @@ def test_dictation_reaches_child():
         assert os.waitstatus_to_exitcode(status) == 0
     finally:
         os.close(fd)
+
+
+def test_ctl_controls_running_session():
+    """`voxterm ctl` finds the session through its socket and starts/sends dictation remotely."""
+    import pathlib
+    import shutil
+    import subprocess
+    import tempfile
+    import threading
+    tmp_path = pathlib.Path(tempfile.mkdtemp(dir="/tmp"))  # unix socket paths must stay short
+    env = dict(os.environ, PYTHONPATH=os.path.abspath(SRC), VOXTERM_BACKEND="fake", VOXTERM_RECORDER="fake",
+               VOXTERM_FAKE_TEXT="echo remote", VOXTERM_SOUNDS="0", VOXTERM_CONFIG="/nonexistent",
+               XDG_STATE_HOME=str(tmp_path))
+    env.pop("VOXTERM", None)
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe(sys.executable, [sys.executable, "-m", "voxterm", "cat"], env)
+
+    # Act like a real terminal: keep reading output while ctl talks to the session.
+    output = bytearray()
+    stop = threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            if select.select([fd], [], [], 0.05)[0]:
+                try:
+                    chunk = os.read(fd, 4096)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                output.extend(chunk)
+
+    def wait_for(needle, timeout=5.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            if needle in output:
+                return
+            time.sleep(0.02)
+        raise AssertionError(f"{needle!r} not seen; got {bytes(output)[-300:]!r}")
+
+    def ctl(cmd):
+        return subprocess.run([sys.executable, "-m", "voxterm", "ctl", cmd], env=env,
+                              capture_output=True, text=True).stdout
+
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+    try:
+        wait_for(b"to talk")
+        end = time.time() + 3
+        while time.time() < end and not ctl("status"):  # the socket appears just after the banner
+            time.sleep(0.05)
+        assert "state=idle" in ctl("status")
+        assert "state=recording" in ctl("start")
+        wait_for(b"echo remote")       # typed live
+        ctl("send")
+        wait_for(b"sent 2 words")
+        wait_for(b"echo remote\r\n")   # Enter was pressed: cat echoes the line back
+        os.write(fd, b"\x04")
+        end = time.time() + 5
+        while time.time() < end and not os.waitpid(pid, os.WNOHANG)[0]:
+            time.sleep(0.05)
+        assert not list((tmp_path / "voxterm" / "sessions").glob("*.sock"))  # socket cleaned up
+    finally:
+        stop.set()
+        t.join(1)
+        os.close(fd)
+        shutil.rmtree(tmp_path, ignore_errors=True)

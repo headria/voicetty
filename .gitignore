@@ -7,3 +7,4 @@ build/
 *.egg-info/
 *.wav
 .DS_Store
+macos/build/

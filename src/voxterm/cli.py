@@ -9,6 +9,7 @@ import subprocess
 import sys
 import termios
 import tty
+from pathlib import Path
 
 from . import __version__, config
 from .keys import parse_hotkey
@@ -16,7 +17,7 @@ from .recorder import Recorder, RecorderError, list_devices
 from .transcribe import (KNOWN_MODELS, TranscribeError, download_model, find_whisper_cli, transcribe,
                          whisper_cpp_model_path)
 
-SUBCOMMANDS = ("setup", "doctor", "devices", "dictate", "config")
+SUBCOMMANDS = ("setup", "doctor", "devices", "dictate", "config", "ctl")
 
 USAGE = """\
 voxterm [options] [--] [command ...]   run a command (default: your $SHELL) with voice dictation
@@ -25,6 +26,8 @@ voxterm doctor                         check that everything is installed
 voxterm devices                        list microphones
 voxterm dictate [--copy]               record once, print the text (for scripts and keybindings)
 voxterm config                         write a sample config file
+voxterm ctl toggle|start|stop|send|cancel|status
+                                       control the most recently used voxterm session
 """
 
 
@@ -216,4 +219,54 @@ def cmd_config(argv: list[str]) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config.SAMPLE_CONFIG.format(device=config.default_input_device(), prompt=config.DEFAULT_PROMPT))
     print(f"wrote {path}")
+    return 0
+
+
+def sessions() -> list[str]:
+    """Control sockets of running sessions, most recently used first (stale ones removed)."""
+    import socket
+    found = []
+    if config.SESSIONS_DIR.is_dir():
+        for p in config.SESSIONS_DIR.glob("*.sock"):
+            try:
+                pid = int(p.stem)
+                os.kill(pid, 0)
+            except (ValueError, ProcessLookupError):
+                p.unlink(missing_ok=True)
+                continue
+            except PermissionError:
+                pass
+            found.append((p.stat().st_mtime, str(p)))
+    return [path for _, path in sorted(found, reverse=True)]
+
+
+def send_command(path: str, cmd: str) -> str:
+    import socket
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(2)
+        s.connect(path)
+        s.sendall(cmd.encode() + b"\n")
+        return s.recv(1024).decode().strip()
+
+
+def cmd_ctl(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(prog="voxterm ctl", description="Control a running voxterm session.")
+    p.add_argument("command", choices=["toggle", "start", "stop", "send", "cancel", "status", "list"])
+    ns = p.parse_args(argv)
+    socks = sessions()
+    if not socks:
+        print("no voxterm session is running", file=sys.stderr)
+        return 1
+    if ns.command == "list":
+        for path in socks:
+            try:
+                print(Path(path).stem, send_command(path, "status"))
+            except OSError as e:
+                print(Path(path).stem, f"unreachable: {e}")
+        return 0
+    try:
+        print(send_command(socks[0], ns.command))
+    except OSError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
     return 0

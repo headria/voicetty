@@ -47,6 +47,7 @@ voxterm -e claude          # press Enter automatically after the text is inserte
 | --- | --- |
 | `ctrl-]` | start recording: words are typed on the prompt **while you speak** |
 | `ctrl-]` again | stop; a final, more accurate pass fixes any words that changed |
+| `Enter` (while recording) | stop, let the final pass finish, then send the command |
 | `Esc` (while recording) | cancel and erase the live text |
 
 Live typing re-transcribes what you've said every half second and corrects earlier words with
@@ -66,6 +67,27 @@ If the meter stays flat while you talk, it says so: usually microphone permissio
 app (System Settings → Privacy & Security → Microphone). The bar reserves the bottom row the way tmux
 does, so your program's output never overlaps it. Turn it off with `status_bar = false`. Problems are
 logged (without your words) to `~/.local/state/voxterm/voxterm.log`.
+
+### Menu bar app and global shortcuts (macOS)
+
+A microphone in the menu bar shows whether you're recording (red, with a timer) or transcribing, and
+global shortcuts work from any app:
+
+| Shortcut | Action |
+| --- | --- |
+| `⌃⌥Space` | start / stop dictation |
+| `⌃⌥↩` | stop and send |
+| `⌃⌥Esc` | cancel |
+
+They control the voxterm session you typed in most recently; the text still goes into that terminal.
+Build and start it with:
+
+```bash
+macos/build.sh --install      # needs Xcode command line tools; installs to ~/Applications
+```
+
+No Accessibility permission is needed. Scripts (or tools like Raycast, skhd, Hammerspoon) can do the
+same with `voxterm ctl toggle|start|stop|send|cancel|status`.
 
 ### One-shot dictation
 

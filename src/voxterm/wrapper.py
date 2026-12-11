@@ -18,6 +18,7 @@ import pty
 import queue
 import re
 import select
+import socket
 import signal
 import struct
 import subprocess
@@ -27,7 +28,7 @@ import threading
 import time
 import tty
 
-from .config import LOG_FILE, Config
+from .config import LOG_FILE, SESSIONS_DIR, Config
 from .keys import parse_hotkey
 from .recorder import Recorder, RecorderError
 from .transcribe import TranscribeError, transcribe
@@ -131,6 +132,11 @@ class Session:
         # live dictation
         self.gen = 0             # bumps on every start/stop/cancel so stale results are dropped
         self.typed = ""          # live text currently on the prompt
+        self.submit_after = False  # press Enter after the final text (Enter pressed while dictating)
+        self.ipc: socket.socket | None = None
+        self.ipc_path = ""
+        self.last_touch = 0.0
+        self.name = ""
         self.heard_speech = False
 
     # -- feedback ---------------------------------------------------------------
@@ -272,34 +278,50 @@ class Session:
 
     # -- state machine ------------------------------------------------------------
     def toggle(self) -> None:
-        self.log(f"hotkey pressed (state={self.state.value})")
+        self.log(f"toggle (state={self.state.value})")
         if self.state is State.IDLE:
-            try:
-                self.recorder.start()
-            except RecorderError as e:
-                self._error(str(e))
-                return
-            self.log(f"recording started (live={self.cfg.live})")
-            self.state = State.RECORDING
-            self.rec_started = self.last_loud = time.monotonic()
-            self.levels = []
-            self.heard_speech = False
-            self.typed = ""
-            self.flash = None
-            self.gen += 1
-            if self.cfg.live:
-                threading.Thread(target=self._live_loop, args=(self.gen,), daemon=True).start()
-            self._title("● voxterm: listening…")
-            self._sound("Tink")
+            self.start()
         elif self.state is State.RECORDING:
-            self.log(f"recording stopped after {time.monotonic() - self.rec_started:.1f}s")
-            self.state = State.TRANSCRIBING
-            self.gen += 1  # any live result still in flight is now stale
-            self._title("… voxterm: transcribing")
-            self._sound("Pop")
-            threading.Thread(target=self._finish, args=(self.gen,), daemon=True).start()
+            self.stop()
         else:
             _write_all(self.out_fd, b"\x07")  # busy
+        self.bar_dirty = True
+
+    def start(self) -> None:
+        if self.state is not State.IDLE:
+            return
+        try:
+            self.recorder.start()
+        except RecorderError as e:
+            self._error(str(e))
+            return
+        self.log(f"recording started (live={self.cfg.live})")
+        self.state = State.RECORDING
+        self.rec_started = self.last_loud = time.monotonic()
+        self.levels = []
+        self.heard_speech = False
+        self.typed = ""
+        self.submit_after = False
+        self.flash = None
+        self.gen += 1
+        if self.cfg.live:
+            threading.Thread(target=self._live_loop, args=(self.gen,), daemon=True).start()
+        self._title("● voxterm: listening…")
+        self._sound("Tink")
+        self.bar_dirty = True
+
+    def stop(self, submit: bool = False) -> None:
+        """Stop recording and run the final pass; with submit, press Enter once the text is in."""
+        if submit:
+            self.submit_after = True
+        if self.state is not State.RECORDING:
+            return
+        self.log(f"recording stopped after {time.monotonic() - self.rec_started:.1f}s (submit={submit})")
+        self.state = State.TRANSCRIBING
+        self.gen += 1  # any live result still in flight is now stale
+        self._title("… voxterm: transcribing")
+        self._sound("Pop")
+        threading.Thread(target=self._finish, args=(self.gen,), daemon=True).start()
         self.bar_dirty = True
 
     def cancel(self) -> None:
@@ -406,19 +428,100 @@ class Session:
                 payload = final.encode("utf-8")
                 if payload:
                     _write_all(self.master_fd, PASTE_START + payload + PASTE_END if self.bracketed else payload)
+            submit, self.submit_after = self.submit_after or self.cfg.auto_enter, False
             if not final:
                 self._error("heard nothing: speak closer, or check `voxterm devices`")
                 continue
             words = len(final.split())
-            self._flash("ok", f"✓ inserted {words} word{'s' if words != 1 else ''}"
-                        + ("" if self.cfg.auto_enter else " · press Enter to send"), 3.0)
-            if self.cfg.auto_enter:
+            self._flash("ok", f"✓ {'sent' if submit else 'inserted'} {words} word{'s' if words != 1 else ''}"
+                        + ("" if submit else " · press Enter to send"), 3.0)
+            if submit:
                 # A short gap so TUIs finish handling the text before Enter arrives.
                 self.pending.append((time.monotonic() + 0.08, b"\r"))
 
+    # -- control socket (used by the menu bar app) --------------------------------
+    def _ipc_setup(self) -> None:
+        try:
+            SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
+            os.chmod(SESSIONS_DIR, 0o700)
+            self.ipc_path = str(SESSIONS_DIR / f"{os.getpid()}.sock")
+            if len(self.ipc_path.encode()) > 100:
+                raise OSError(f"socket path too long ({self.ipc_path}); set a shorter XDG_STATE_HOME")
+            if os.path.exists(self.ipc_path):
+                os.unlink(self.ipc_path)
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            sock.bind(self.ipc_path)
+            os.chmod(self.ipc_path, 0o600)
+            sock.listen(8)
+            sock.setblocking(False)
+            self.ipc = sock
+        except OSError as e:
+            self.log(f"control socket unavailable: {e}")
+            self.ipc = None
+
+    def _ipc_teardown(self) -> None:
+        if self.ipc is not None:
+            self.ipc.close()
+            self.ipc = None
+            try:
+                os.unlink(self.ipc_path)
+            except OSError:
+                pass
+
+    def _touch(self) -> None:
+        """Mark this session as the most recently used one (the menu bar app targets it)."""
+        now = time.monotonic()
+        if self.ipc is not None and now - self.last_touch > 1.0:
+            self.last_touch = now
+            try:
+                os.utime(self.ipc_path)
+            except OSError:
+                pass
+
+    def _ipc_accept(self) -> None:
+        try:
+            conn, _ = self.ipc.accept()
+        except OSError:
+            return
+        with conn:
+            conn.settimeout(0.5)
+            try:
+                cmd = conn.recv(256).decode(errors="replace").strip()
+            except OSError:
+                return
+            reply = self.handle_command(cmd)
+            try:
+                conn.sendall(reply.encode() + b"\n")
+            except OSError:
+                pass
+
+    def handle_command(self, cmd: str) -> str:
+        if cmd in ("toggle", "start", "stop", "send", "cancel"):
+            self.log(f"remote command: {cmd}")
+            self._touch()
+        if cmd == "toggle":
+            self.toggle()
+        elif cmd == "start":
+            self.start()
+        elif cmd == "stop":
+            self.stop()
+        elif cmd == "send":
+            if self.state is State.IDLE:
+                self.pending.append((time.monotonic(), b"\r"))
+            else:
+                self.stop(submit=True)
+        elif cmd == "cancel":
+            if self.state is State.RECORDING:
+                self.cancel()
+        elif cmd != "status":
+            return "error unknown command"
+        secs = time.monotonic() - self.rec_started if self.state is State.RECORDING else 0.0
+        return (f"state={self.state.value} secs={secs:.0f} live={int(self.cfg.live)} "
+                f"name={self.name} hotkey={self.cfg.hotkey}")
+
     # -- byte streams -------------------------------------------------------------
     def filter_input(self, data: bytes) -> bytes:
-        """Remove hotkey presses from user input (acting on them); return what to forward."""
+        """Act on the hotkey, Esc and Enter during dictation; return the bytes to forward."""
         if os.environ.get("VOXTERM_DEBUG"):
             self.log(f"input {data!r}")
         if self.state is State.RECORDING and data == ESC:
@@ -426,15 +529,22 @@ class Session:
             return b""
         out = bytearray()
         while data:
-            hits = [(data.find(s), s) for s in self.hotkeys]
-            hits = [(i, s) for i, s in hits if i >= 0]
+            keys = list(self.hotkeys)
+            if self.state is not State.IDLE:
+                keys.append(b"\r")  # Enter: finish dictation, then send
+            hits = [(data.find(k), k) for k in keys]
+            hits = [(i, k) for i, k in hits if i >= 0]
             if not hits:
                 out += data
                 break
-            i, seq = min(hits)
+            i, key = min(hits)
             out += data[:i]
-            data = data[i + len(seq):]
-            self.toggle()
+            data = data[i + len(key):]
+            if key == b"\r":
+                self.log("enter during dictation: stop and send")
+                self.stop(submit=True)
+            else:
+                self.toggle()
         return bytes(out)
 
     def track_output(self, data: bytes) -> None:
@@ -458,6 +568,8 @@ class Session:
             os._exit(127)
 
         self.child_pid = pid
+        self.name = os.path.basename(argv[0])
+        self._ipc_setup()
         threading.Thread(target=self._prewarm, daemon=True).start()
         # macOS select() does not always report the pty closing, so also watch SIGCHLD.
         old_chld = signal.signal(signal.SIGCHLD, lambda *_: os.write(self.wake_w, b"c"))
@@ -478,6 +590,7 @@ class Session:
         finally:
             if self.state is State.RECORDING:
                 self.recorder.cancel()
+            self._ipc_teardown()
             self._bar_teardown()
             self._title(None)
             if saved is not None:
@@ -516,6 +629,8 @@ class Session:
 
     def _loop(self) -> None:
         fds = [self.in_fd, self.master_fd, self.wake_r]
+        if self.ipc is not None:
+            fds.append(self.ipc)
         while True:
             now = time.monotonic()
             deadlines = [t for t, _ in self.pending]
@@ -548,9 +663,13 @@ class Session:
                 if not data:
                     fds.remove(self.in_fd)
                 else:
+                    self._touch()
                     data = self.filter_input(data)
                     if data:
                         _write_all(self.master_fd, data)
+
+            if self.ipc is not None and self.ipc in ready:
+                self._ipc_accept()
 
             if self.wake_r in ready:
                 os.read(self.wake_r, 64)

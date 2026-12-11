@@ -117,3 +117,32 @@ def test_cancel_erases_live_text():
     s.typed = "hello"
     s.cancel()
     assert os.read(r, 100) == b"\x7f" * 5
+
+
+def test_enter_while_recording_stops_and_sends():
+    s = _session(live=True)
+    r, w = os.pipe()
+    s.master_fd = w
+    s.start()
+    assert s.filter_input(b"\r") == b""          # Enter is held back...
+    assert s.state is State.TRANSCRIBING and s.submit_after
+    s.results.put(("ok", "git status", s.gen))
+    s._deliver()
+    assert os.read(r, 100) == b"git status"
+    assert [b for _, b in s.pending] == [b"\r"]  # ...and sent after the final text
+
+
+def test_enter_when_idle_passes_through():
+    s = _session()
+    assert s.filter_input(b"ls\r") == b"ls\r"
+
+
+def test_control_commands():
+    s = _session()
+    assert s.handle_command("status").startswith("state=idle")
+    s.handle_command("start")
+    assert s.state is State.RECORDING
+    assert "state=recording" in s.handle_command("status")
+    s.handle_command("send")
+    assert s.state is State.TRANSCRIBING and s.submit_after
+    assert s.handle_command("bogus").startswith("error")

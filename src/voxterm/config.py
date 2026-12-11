@@ -21,7 +21,10 @@ CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "voxterm"
 DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "voxterm"
 MODELS_DIR = DATA_DIR / "models"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
-LOG_FILE = _xdg("XDG_STATE_HOME", ".local/state") / "voxterm" / "voxterm.log"
+STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state") / "voxterm"
+LOG_FILE = STATE_DIR / "voxterm.log"
+# One control socket per running session; the menu bar app talks to these.
+SESSIONS_DIR = STATE_DIR / "sessions"
 
 
 def default_input_device() -> str:
