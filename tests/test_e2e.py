@@ -39,8 +39,8 @@ def test_dictation_reaches_child():
         os.execvpe(sys.executable, [sys.executable, "-m", "voicetty", "cat"], env)
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
-        startup = _read_until(fd, b"to talk")
-        time.sleep(0.3)
+        # The status bar is drawn only once the wrapper is in raw mode and ready for the hotkey.
+        startup = _read_until(fd, b"\xc2\xb7 ctrl-] to talk")
         os.write(fd, b"typed\r")
         startup += _read_until(fd, b"typed")
         assert b"\x1b[1;23r" in startup   # bottom row reserved via scroll region
@@ -117,7 +117,7 @@ def test_ctl_controls_running_session():
     t = threading.Thread(target=reader, daemon=True)
     t.start()
     try:
-        wait_for(b"to talk")
+        wait_for(b"\xc2\xb7 ctrl-] to talk")  # status bar drawn: the session is ready
         end = time.time() + 3
         while time.time() < end and not ctl("status"):  # the socket appears just after the banner
             time.sleep(0.05)

@@ -120,13 +120,17 @@ def test_cancel_erases_live_text():
 
 
 def test_enter_while_recording_stops_and_sends():
-    s = _session(live=True)
+    import time
+    s = _session(live=False)
+    s.cfg.fake_text = "git status"
     r, w = os.pipe()
     s.master_fd = w
     s.start()
     assert s.filter_input(b"\r") == b""          # Enter is held back...
     assert s.state is State.TRANSCRIBING and s.submit_after
-    s.results.put(("ok", "git status", s.gen))
+    end = time.time() + 5
+    while s.results.empty() and time.time() < end:  # the final pass runs in a background thread
+        time.sleep(0.01)
     s._deliver()
     assert os.read(r, 100) == b"git status"
     assert [b for _, b in s.pending] == [b"\r"]  # ...and sent after the final text
