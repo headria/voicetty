@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "voxterm"
+dynamic = ["version"]
+description = "Push-to-talk voice dictation for any terminal: talk to your shell, ssh sessions and AI CLIs like Claude Code."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["voice", "dictation", "speech-to-text", "whisper", "terminal", "pty", "claude-code", "cli"]
+classifiers = [
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Sound/Audio :: Speech",
+  "Topic :: Terminals",
+]
+dependencies = []  # core uses only the standard library
+
+[project.optional-dependencies]
+faster-whisper = ["faster-whisper>=1.0"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+voxterm = "voxterm.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/OWNER/voxterm"
+Issues = "https://github.com/OWNER/voxterm/issues"
+
+[tool.hatch.version]
+path = "src/voxterm/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/voxterm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
