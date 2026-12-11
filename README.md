@@ -71,11 +71,14 @@ backend = "whisper-cpp"  # whisper-cpp | faster-whisper | openai
 model = "base.en"        # tiny, base, small, medium, large-v3-turbo (+ ".en") or a path to a .bin
 language = "auto"        # "en", "fa", "de", ... or "auto"
 input_device = ":default"
-prompt = "kubectl, pytest, Claude Code"   # vocabulary hint for names and jargon
+prompt = "git, npm, ssh, ..., kubectl, MyProject"   # vocabulary hint for names and jargon
 ```
 
 Every key can also be set with an environment variable (`VOXTERM_HOTKEY=ctrl-g`) or a flag
 (`voxterm --hotkey ctrl-g --model small`).
+
+**Vocabulary hint.** `prompt` tells whisper which words to expect. The default lists common terminal
+words (without it, "git status" is often heard as "good status"). Add your own tools and project names.
 
 **Choosing a model.** `*.en` models are English-only and more accurate for English. For other languages
 (Persian, German, Spanish, ...) use a multilingual model and set `language`:

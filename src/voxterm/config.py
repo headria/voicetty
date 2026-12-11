@@ -29,6 +29,10 @@ def default_input_device() -> str:
     return "default"  # pulse / alsa
 
 
+# Biases whisper toward terminal vocabulary ("git status", not "good status").
+DEFAULT_PROMPT = "git, npm, pip, ssh, sudo, cd, ls, grep, Python, Docker, Claude Code, README"
+
+
 @dataclass
 class Config:
     # Key that starts/stops recording. Control keys only, e.g. "ctrl-]", "ctrl-space", "ctrl-g".
@@ -51,8 +55,8 @@ class Config:
     title_status: bool = True
     # Play short sounds when recording starts/stops (macOS only).
     sounds: bool = True
-    # Extra words/names to help recognition (whisper prompt), e.g. "kubectl, pytest, Claude".
-    prompt: str = ""
+    # Words/names to help recognition (whisper prompt). Add your own project names and tools.
+    prompt: str = DEFAULT_PROMPT
     # OpenAI-compatible backend settings.
     api_base: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
@@ -99,7 +103,7 @@ recorder = "ffmpeg"      # ffmpeg | sox
 input_device = "{device}"
 title_status = true
 sounds = true
-prompt = ""              # vocabulary hint, e.g. "kubectl, pytest, Claude Code"
+prompt = "{prompt}, kubectl, pytest"   # vocabulary hint: add your tools and project names
 
 # For backend = "openai" (OpenAI, Groq, a local server, ...):
 # api_base = "https://api.openai.com/v1"

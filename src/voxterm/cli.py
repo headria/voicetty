@@ -175,6 +175,9 @@ def cmd_dictate(argv: list[str]) -> int:
         return 1
     finally:
         rec.cleanup()
+    if not text:
+        print("heard nothing (check the mic with: voxterm devices)", file=sys.stderr)
+        return 1
     print(text)
     if ns.copy:
         _copy(text)
@@ -207,6 +210,6 @@ def cmd_config(argv: list[str]) -> int:
         print(f"{path} already exists (use --force to overwrite)")
         return 1
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(config.SAMPLE_CONFIG.format(device=config.default_input_device()))
+    path.write_text(config.SAMPLE_CONFIG.format(device=config.default_input_device(), prompt=config.DEFAULT_PROMPT))
     print(f"wrote {path}")
     return 0

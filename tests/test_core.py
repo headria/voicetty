@@ -58,3 +58,14 @@ def test_deliver_wraps_in_bracketed_paste():
     s.results.put(("ok", "git status"))
     s._deliver()
     assert os.read(r, 100) == PASTE_START + b"git status" + PASTE_END
+
+
+def test_prompt_echo_is_treated_as_silence():
+    from voxterm.transcribe import transcribe
+    cfg = Config(backend="fake", prompt="git, npm, Claude Code")
+    cfg.fake_text = "Git, npm."
+    assert transcribe("unused.wav", cfg) == ""
+    cfg.fake_text = "git"  # a single real word is kept
+    assert transcribe("unused.wav", cfg) == "git"
+    cfg.fake_text = "git status please"
+    assert transcribe("unused.wav", cfg) == "git status please"

@@ -50,17 +50,28 @@ def find_whisper_cli(cfg: Config) -> str | None:
     return None
 
 
+def _words(text: str) -> str:
+    return re.sub(r"[^\w]+", " ", text.lower()).strip()
+
+
 def transcribe(wav: str, cfg: Config) -> str:
     backend = cfg.backend
     if backend == "whisper-cpp":
-        return clean(_whisper_cpp(wav, cfg))
-    if backend == "faster-whisper":
-        return clean(_faster_whisper(wav, cfg))
-    if backend == "openai":
-        return clean(_openai(wav, cfg))
-    if backend == "fake":
-        return clean(cfg.fake_text)
-    raise TranscribeError(f"unknown backend {backend!r}")
+        text = _whisper_cpp(wav, cfg)
+    elif backend == "faster-whisper":
+        text = _faster_whisper(wav, cfg)
+    elif backend == "openai":
+        text = _openai(wav, cfg)
+    elif backend == "fake":
+        text = cfg.fake_text
+    else:
+        raise TranscribeError(f"unknown backend {backend!r}")
+    text = clean(text)
+    # On silence whisper sometimes just repeats the prompt back; treat that as nothing heard.
+    heard = _words(text)
+    if cfg.prompt and len(heard.split()) >= 2 and heard in _words(cfg.prompt):
+        return ""
+    return text
 
 
 def _whisper_cpp(wav: str, cfg: Config) -> str:
