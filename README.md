@@ -45,15 +45,19 @@ voxterm -e claude          # press Enter automatically after the text is inserte
 
 | Key | Action |
 | --- | --- |
-| `ctrl-]` | start recording |
-| `ctrl-]` again | stop, transcribe, insert the text |
-| `Esc` (while recording) | cancel |
+| `ctrl-]` | start recording: words are typed on the prompt **while you speak** |
+| `ctrl-]` again | stop; a final, more accurate pass fixes any words that changed |
+| `Esc` (while recording) | cancel and erase the live text |
+
+Live typing re-transcribes what you've said every half second and corrects earlier words with
+backspaces as whisper hears more context. Use `--no-live` (or `live = false`) to insert the text once
+at the end instead, as a single paste. Don't type on the keyboard while live dictation is running.
 
 A status bar on the bottom row shows what's happening:
 
 ```
  voxterm · ctrl-] to talk                                   idle
- ● REC 0:03 ▁▃▆█▅▂   ctrl-] = insert · Esc = cancel         recording, with a live mic level meter
+ ● LIVE 0:03 ▁▃▆█▅▂  ctrl-] = insert · Esc = cancel         recording, with a live mic level meter
  ⠹ transcribing…                                            converting speech to text
  ✓ inserted 7 words · press Enter to send                   done
 ```

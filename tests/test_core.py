@@ -27,8 +27,8 @@ def test_sanitize_strips_control_chars():
     assert sanitize("سلام") == "سلام".encode()
 
 
-def _session():
-    cfg = Config(backend="fake", recorder="fake", sounds=False, title_status=False)
+def _session(live=False):
+    cfg = Config(backend="fake", recorder="fake", sounds=False, title_status=False, live=live)
     s = Session(cfg, out_fd=os.open(os.devnull, os.O_WRONLY))
     return s
 
@@ -55,7 +55,7 @@ def test_deliver_wraps_in_bracketed_paste():
     r, w = os.pipe()
     s.master_fd = w
     s.bracketed = True
-    s.results.put(("ok", "git status"))
+    s.results.put(("ok", "git status", s.gen))
     s._deliver()
     assert os.read(r, 100) == PASTE_START + b"git status" + PASTE_END
 
@@ -88,3 +88,32 @@ def test_status_bar_text():
     s.state, s.rec_started, s.last_loud, s.levels = State.RECORDING, 0.0, 0.0, [-20.0, -60.0]
     style, text = s._bar_text(65.0)
     assert style == "rec" and "REC 1:05" in text and "no sound" in text
+
+
+def test_live_typing_corrects_with_backspaces():
+    s = _session(live=True)
+    r, w = os.pipe()
+    s.master_fd = w
+    s.state = State.RECORDING
+    s.results.put(("partial", "show me the good", s.gen))
+    s._deliver()
+    assert os.read(r, 100) == b"show me the good"
+    s.results.put(("partial", "show me the git status", s.gen))
+    s._deliver()
+    assert os.read(r, 100) == b"\x7f" * 3 + b"it status"   # only "ood" is retyped
+    s.results.put(("partial", "stale", s.gen - 1))            # results from an old recording are ignored
+    s.state = State.TRANSCRIBING
+    s.results.put(("ok", "Show me the git status.", s.gen))
+    s._deliver()
+    assert os.read(r, 100) == b"\x7f" * 22 + b"Show me the git status."
+    assert s.state is State.IDLE and s.typed == ""
+
+
+def test_cancel_erases_live_text():
+    s = _session(live=True)
+    r, w = os.pipe()
+    s.master_fd = w
+    s.toggle()
+    s.typed = "hello"
+    s.cancel()
+    assert os.read(r, 100) == b"\x7f" * 5

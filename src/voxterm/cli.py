@@ -31,6 +31,8 @@ voxterm config                         write a sample config file
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("-k", "--hotkey", help="push-to-talk key (default ctrl-])")
     p.add_argument("-e", "--enter", action="store_true", default=None, help="press Enter after inserting text")
+    p.add_argument("--no-live", dest="live", action="store_false", default=None,
+                   help="insert the text once at the end instead of typing it while you speak")
     p.add_argument("-b", "--backend", choices=["whisper-cpp", "faster-whisper", "openai", "fake"])
     p.add_argument("-m", "--model", help="model name or path (default base.en)")
     p.add_argument("-l", "--language", help='spoken language, e.g. "en", "fa", or "auto"')
@@ -44,6 +46,8 @@ def _apply(cfg: config.Config, ns: argparse.Namespace) -> config.Config:
             setattr(cfg, name, val)
     if getattr(ns, "enter", None):
         cfg.auto_enter = True
+    if getattr(ns, "live", None) is False:
+        cfg.live = False
     return cfg
 
 

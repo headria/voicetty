@@ -38,6 +38,10 @@ DEFAULT_PROMPT = "git, npm, pip, ssh, sudo, cd, ls, grep, Python, Docker, Claude
 class Config:
     # Key that starts/stops recording. Control keys only, e.g. "ctrl-]", "ctrl-space", "ctrl-g".
     hotkey: str = "ctrl-]"
+    # Type the words into the terminal while you speak (corrected as you go).
+    live: bool = True
+    # Seconds between live updates.
+    live_interval: float = 0.5
     # Press Enter automatically after inserting the text.
     auto_enter: bool = False
     # "whisper-cpp" (local, default), "faster-whisper" (local, Python), "openai" (any
@@ -98,6 +102,7 @@ SAMPLE_CONFIG = """\
 # voxterm configuration. Every key is optional.
 
 hotkey = "ctrl-]"        # ctrl-<letter>, ctrl-space, ctrl-], ctrl-\\\\, ctrl-^, ctrl-_
+live = true              # type words while you speak; false = insert once at the end
 auto_enter = false       # press Enter after inserting the text
 backend = "whisper-cpp"  # whisper-cpp | faster-whisper | openai
 model = "base.en"        # tiny, base, small, medium, large-v3-turbo (+ ".en" variants) or a path

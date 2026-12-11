@@ -45,12 +45,12 @@ def test_dictation_reaches_child():
         startup += _read_until(fd, b"typed")
         assert b"\x1b[1;23r" in startup   # bottom row reserved via scroll region
         os.write(fd, b"\x1d")          # start "recording"
+        live = _read_until(fd, b"echo hello world")  # typed live, before we stop
         time.sleep(0.2)
         os.write(fd, b"\x1d")          # stop -> fake transcript is inserted
-        out = _read_until(fd, b"echo hello world")
-        assert b"REC 0:0" in out       # status bar showed the recording state
+        out = live + _read_until(fd, b"inserted 3 words")
+        assert b"LIVE 0:0" in out       # status bar showed the recording state
         assert b"\x1d" not in out      # hotkey never reaches the child
-        assert b"inserted 3 words" in out
         os.write(fd, b"\r\x04")        # end cat
         # Keep reading while waiting: like a real terminal, so the wrapper can flush on exit.
         end = time.time() + 5

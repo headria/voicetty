@@ -12,6 +12,7 @@ import time
 import array
 import math
 import wave
+from pathlib import Path
 
 from .config import Config
 
@@ -55,6 +56,7 @@ class Recorder:
         fd, self.path = tempfile.mkstemp(prefix="voxterm-", suffix=".wav")
         os.close(fd)
         if self.cfg.recorder == "fake":
+            _write_silence(self.path, 1.0)
             return
         self.proc = subprocess.Popen(
             self._command(self.path),
@@ -89,6 +91,30 @@ class Recorder:
             return None
         rms = math.sqrt(sum(x * x for x in samples) / len(samples))
         return 20 * math.log10(max(rms, 1.0) / 32768)
+
+    def snapshot(self) -> str | None:
+        """Copy the audio recorded so far into a complete WAV file (for live transcription)."""
+        if not self.path:
+            return None
+        try:
+            raw = Path(self.path).read_bytes()
+        except OSError:
+            return None
+        off = _data_offset(raw)
+        if off is None:
+            return None
+        pcm = raw[off:]
+        pcm = pcm[: len(pcm) & ~1]
+        if len(pcm) < 16000:  # under half a second
+            return None
+        fd, snap = tempfile.mkstemp(prefix="voxterm-live-", suffix=".wav")
+        os.close(fd)
+        with wave.open(snap, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(pcm)
+        return snap
 
     def stop(self) -> str:
         """Stop recording and return the WAV path."""
@@ -125,6 +151,19 @@ class Recorder:
         if self.path and os.path.exists(self.path):
             os.unlink(self.path)
         self.path = None
+
+
+def _data_offset(raw: bytes) -> int | None:
+    """Offset of the PCM samples in a (possibly still growing) WAV file."""
+    if raw[:4] != b"RIFF" or raw[8:12] != b"WAVE":
+        return None
+    pos = 12
+    while pos + 8 <= len(raw):
+        cid, size = raw[pos:pos + 4], int.from_bytes(raw[pos + 4:pos + 8], "little")
+        if cid == b"data":
+            return pos + 8
+        pos += 8 + size + (size & 1)
+    return None
 
 
 def _write_silence(path: str, seconds: float = 0.5) -> None:

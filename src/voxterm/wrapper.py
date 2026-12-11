@@ -128,6 +128,10 @@ class Session:
         self.levels: list[float] = []
         self.last_loud = 0.0
         self.resized = False
+        # live dictation
+        self.gen = 0             # bumps on every start/stop/cancel so stale results are dropped
+        self.typed = ""          # live text currently on the prompt
+        self.heard_speech = False
 
     # -- feedback ---------------------------------------------------------------
     def _title(self, text: str | None) -> None:
@@ -211,7 +215,8 @@ class Session:
             if now - self.last_loud > NO_SOUND_AFTER and now - self.rec_started > NO_SOUND_AFTER:
                 if any(db is not None for db in self.levels):
                     hint = "no sound: check mic & Privacy > Microphone"
-            return "rec", f" ● REC {secs // 60}:{secs % 60:02d} {meter} {hint} "
+            label = "● LIVE" if self.cfg.live else "● REC"
+            return "rec", f" {label} {secs // 60}:{secs % 60:02d} {meter} {hint} "
         if self.state is State.TRANSCRIBING:
             spin = SPINNER[int(now * 10) % len(SPINNER)]
             return "busy", f" {spin} transcribing… "
@@ -245,6 +250,8 @@ class Session:
             del self.levels[:-12]
             if db is not None and db > QUIET_DB:
                 self.last_loud = now
+            if db is None or db > QUIET_DB:
+                self.heard_speech = True
         if self.flash and now >= self.flash[2]:
             self.flash = None
             self.bar_dirty = True
@@ -272,27 +279,35 @@ class Session:
             except RecorderError as e:
                 self._error(str(e))
                 return
-            self.log("recording started")
+            self.log(f"recording started (live={self.cfg.live})")
             self.state = State.RECORDING
             self.rec_started = self.last_loud = time.monotonic()
             self.levels = []
+            self.heard_speech = False
+            self.typed = ""
             self.flash = None
+            self.gen += 1
+            if self.cfg.live:
+                threading.Thread(target=self._live_loop, args=(self.gen,), daemon=True).start()
             self._title("● voxterm: listening…")
             self._sound("Tink")
         elif self.state is State.RECORDING:
             self.log(f"recording stopped after {time.monotonic() - self.rec_started:.1f}s")
             self.state = State.TRANSCRIBING
+            self.gen += 1  # any live result still in flight is now stale
             self._title("… voxterm: transcribing")
             self._sound("Pop")
-            threading.Thread(target=self._finish, daemon=True).start()
+            threading.Thread(target=self._finish, args=(self.gen,), daemon=True).start()
         else:
             _write_all(self.out_fd, b"\x07")  # busy
         self.bar_dirty = True
 
     def cancel(self) -> None:
         self.log("recording cancelled")
+        self.gen += 1
         self.recorder.cancel()
         self.state = State.IDLE
+        self._set_typed("")  # erase the live text
         self._title(None)
         self._sound("Funk")
         self._flash("idle", "cancelled", 2.0)
@@ -315,43 +330,90 @@ class Session:
         finally:
             os.unlink(path)
 
-    def _finish(self) -> None:
+    def _live_loop(self, gen: int) -> None:
+        """While recording, re-transcribe everything heard so far and post it as a partial result."""
+        last = 0.0
+        while self.gen == gen and self.state is State.RECORDING:
+            time.sleep(0.05)
+            if time.monotonic() - last < self.cfg.live_interval or not self.heard_speech:
+                continue
+            last = time.monotonic()
+            snap = self.recorder.snapshot()
+            if not snap:
+                continue
+            try:
+                text = transcribe(snap, self.cfg)
+            except Exception as e:  # the final pass reports real errors
+                self.log(f"live update failed: {e}")
+                continue
+            finally:
+                os.unlink(snap)
+            if self.gen == gen:
+                self.results.put(("partial", text, gen))
+                os.write(self.wake_w, b"p")
+
+    def _finish(self, gen: int) -> None:
         t0 = time.monotonic()
         try:
             wav = self.recorder.stop()
             try:
                 text = transcribe(wav, self.cfg)
                 self.log(f"transcribed {len(text.split())} words in {time.monotonic() - t0:.2f}s")
-                self.results.put(("ok", text))
+                self.results.put(("ok", text, gen))
             finally:
                 self.recorder.cleanup()
         except (RecorderError, TranscribeError) as e:
-            self.results.put(("error", str(e)))
+            self.results.put(("error", str(e), gen))
         except Exception as e:  # never kill the terminal over a dictation failure
-            self.results.put(("error", f"{type(e).__name__}: {e}"))
+            self.results.put(("error", f"{type(e).__name__}: {e}", gen))
         os.write(self.wake_w, b"!")
+
+    def _set_typed(self, text: str) -> None:
+        """Make the live text on the prompt read `text`: backspace over what changed, type the rest."""
+        new = sanitize(text).decode("utf-8")
+        old = self.typed
+        keep = 0
+        while keep < min(len(old), len(new)) and old[keep] == new[keep]:
+            keep += 1
+        data = b"\x7f" * (len(old) - keep) + new[keep:].encode("utf-8")
+        if data:
+            _write_all(self.master_fd, data)
+        self.typed = new
 
     def _deliver(self) -> None:
         while not self.results.empty():
-            kind, text = self.results.get()
+            kind, text, gen = self.results.get()
+            if kind == "partial":
+                if gen == self.gen and self.state is State.RECORDING:
+                    self._set_typed(text)
+                    self.bar_dirty = True
+                continue
+            if gen != self.gen:
+                continue
             self.state = State.IDLE
             self.bar_dirty = True
             if kind == "error":
                 self._error(text)
                 continue
             self._title(None)
-            payload = sanitize(text)
-            if not payload:
+            if self.cfg.live:
+                if text:
+                    self._set_typed(text)  # final, most accurate pass replaces the live text
+                final = self.typed
+                self.typed = ""
+            else:
+                final = sanitize(text).decode("utf-8")
+                payload = final.encode("utf-8")
+                if payload:
+                    _write_all(self.master_fd, PASTE_START + payload + PASTE_END if self.bracketed else payload)
+            if not final:
                 self._error("heard nothing: speak closer, or check `voxterm devices`")
                 continue
-            if self.bracketed:
-                payload = PASTE_START + payload + PASTE_END
-            _write_all(self.master_fd, payload)
-            words = len(text.split())
+            words = len(final.split())
             self._flash("ok", f"✓ inserted {words} word{'s' if words != 1 else ''}"
                         + ("" if self.cfg.auto_enter else " · press Enter to send"), 3.0)
             if self.cfg.auto_enter:
-                # A short gap so TUIs finish handling the paste before Enter arrives.
+                # A short gap so TUIs finish handling the text before Enter arrives.
                 self.pending.append((time.monotonic() + 0.08, b"\r"))
 
     # -- byte streams -------------------------------------------------------------
