@@ -2,10 +2,10 @@ import os
 
 import pytest
 
-from voxterm.config import Config
-from voxterm.keys import parse_hotkey
-from voxterm.transcribe import clean
-from voxterm.wrapper import PASTE_END, PASTE_START, Session, State, sanitize
+from voicetty.config import Config
+from voicetty.keys import parse_hotkey
+from voicetty.transcribe import clean
+from voicetty.wrapper import PASTE_END, PASTE_START, Session, State, sanitize
 
 
 def test_parse_hotkey():
@@ -61,7 +61,7 @@ def test_deliver_wraps_in_bracketed_paste():
 
 
 def test_prompt_echo_is_treated_as_silence():
-    from voxterm.transcribe import transcribe
+    from voicetty.transcribe import transcribe
     cfg = Config(backend="fake", prompt="git, npm, Claude Code")
     cfg.fake_text = "Git, npm."
     assert transcribe("unused.wav", cfg) == ""
@@ -81,7 +81,7 @@ def test_child_cannot_take_over_status_row():
 
 
 def test_status_bar_text():
-    from voxterm.wrapper import State
+    from voicetty.wrapper import State
     s = _session()
     s.cols = 80
     assert "ctrl-] to talk" in s._bar_text(0)[1]

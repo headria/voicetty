@@ -17,12 +17,12 @@ def _xdg(var: str, fallback: str) -> Path:
     return Path(os.environ.get(var) or Path.home() / fallback)
 
 
-CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "voxterm"
-DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "voxterm"
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config") / "voicetty"
+DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share") / "voicetty"
 MODELS_DIR = DATA_DIR / "models"
 CONFIG_FILE = CONFIG_DIR / "config.toml"
-STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state") / "voxterm"
-LOG_FILE = STATE_DIR / "voxterm.log"
+STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state") / "voicetty"
+LOG_FILE = STATE_DIR / "voicetty.log"
 # One control socket per running session; the menu bar app talks to these.
 SESSIONS_DIR = STATE_DIR / "sessions"
 
@@ -57,7 +57,7 @@ class Config:
     language: str = "auto"
     # Recorder: "ffmpeg", "sox", or "fake" (testing).
     recorder: str = "ffmpeg"
-    # Input device for the recorder. macOS: ":default" (system input) or ":0", ":1", ... (see `voxterm devices`).
+    # Input device for the recorder. macOS: ":default" (system input) or ":0", ":1", ... (see `voicetty devices`).
     input_device: str = field(default_factory=default_input_device)
     # Show a status bar on the bottom row (recording timer, mic level, errors).
     status_bar: bool = True
@@ -71,12 +71,12 @@ class Config:
     api_base: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
     # Text returned by the "fake" backend.
-    fake_text: str = "hello from voxterm"
+    fake_text: str = "hello from voicetty"
     # Path to whisper-cli binary (whisper.cpp); found on PATH if empty.
     whisper_cli: str = ""
 
     def api_key(self) -> str:
-        return os.environ.get("VOXTERM_API_KEY") or os.environ.get(self.api_key_env, "")
+        return os.environ.get("VOICETTY_API_KEY") or os.environ.get(self.api_key_env, "")
 
 
 def _coerce(value: str, current):
@@ -87,7 +87,7 @@ def _coerce(value: str, current):
 
 def load(path: Path | None = None) -> Config:
     cfg = Config()
-    path = Path(os.environ.get("VOXTERM_CONFIG", "")) if os.environ.get("VOXTERM_CONFIG") else (path or CONFIG_FILE)
+    path = Path(os.environ.get("VOICETTY_CONFIG", "")) if os.environ.get("VOICETTY_CONFIG") else (path or CONFIG_FILE)
     if path.is_file() and tomllib is not None:
         with path.open("rb") as fh:
             data = tomllib.load(fh)
@@ -95,14 +95,14 @@ def load(path: Path | None = None) -> Config:
             if f.name in data:
                 setattr(cfg, f.name, data[f.name])
     for f in fields(cfg):
-        env = os.environ.get("VOXTERM_" + f.name.upper())
+        env = os.environ.get("VOICETTY_" + f.name.upper())
         if env is not None:
             setattr(cfg, f.name, _coerce(env, getattr(cfg, f.name)))
     return cfg
 
 
 SAMPLE_CONFIG = """\
-# voxterm configuration. Every key is optional.
+# voicetty configuration. Every key is optional.
 
 hotkey = "ctrl-]"        # ctrl-<letter>, ctrl-space, ctrl-], ctrl-\\\\, ctrl-^, ctrl-_
 live = true              # type words while you speak; false = insert once at the end

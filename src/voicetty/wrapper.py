@@ -170,7 +170,7 @@ class Session:
         self._title(None)
         self._flash("error", f"✗ {msg}", 8.0)
         if not self.bar:  # no status bar: fall back to the window title
-            self._title(f"voxterm: {msg}")
+            self._title(f"voicetty: {msg}")
 
     # -- status bar ---------------------------------------------------------------
     def _bar_setup(self) -> None:
@@ -228,7 +228,7 @@ class Session:
             return "busy", f" {spin} transcribing… "
         if self.flash and now < self.flash[2]:
             return self.flash[0], " " + self.flash[1] + " "
-        return "idle", f" voxterm · {key} to talk "
+        return "idle", f" voicetty · {key} to talk "
 
     _STYLES = {
         "idle": b"\x1b[0;2m",            # dim
@@ -306,7 +306,7 @@ class Session:
         self.gen += 1
         if self.cfg.live:
             threading.Thread(target=self._live_loop, args=(self.gen,), daemon=True).start()
-        self._title("● voxterm: listening…")
+        self._title("● voicetty: listening…")
         self._sound("Tink")
         self.bar_dirty = True
 
@@ -319,7 +319,7 @@ class Session:
         self.log(f"recording stopped after {time.monotonic() - self.rec_started:.1f}s (submit={submit})")
         self.state = State.TRANSCRIBING
         self.gen += 1  # any live result still in flight is now stale
-        self._title("… voxterm: transcribing")
+        self._title("… voicetty: transcribing")
         self._sound("Pop")
         threading.Thread(target=self._finish, args=(self.gen,), daemon=True).start()
         self.bar_dirty = True
@@ -340,7 +340,7 @@ class Session:
             return
         import tempfile
         from .recorder import _write_silence
-        fd, path = tempfile.mkstemp(prefix="voxterm-warm-", suffix=".wav")
+        fd, path = tempfile.mkstemp(prefix="voicetty-warm-", suffix=".wav")
         os.close(fd)
         t0 = time.monotonic()
         try:
@@ -430,7 +430,7 @@ class Session:
                     _write_all(self.master_fd, PASTE_START + payload + PASTE_END if self.bracketed else payload)
             submit, self.submit_after = self.submit_after or self.cfg.auto_enter, False
             if not final:
-                self._error("heard nothing: speak closer, or check `voxterm devices`")
+                self._error("heard nothing: speak closer, or check `voicetty devices`")
                 continue
             words = len(final.split())
             self._flash("ok", f"✓ {'sent' if submit else 'inserted'} {words} word{'s' if words != 1 else ''}"
@@ -522,7 +522,7 @@ class Session:
     # -- byte streams -------------------------------------------------------------
     def filter_input(self, data: bytes) -> bytes:
         """Act on the hotkey, Esc and Enter during dictation; return the bytes to forward."""
-        if os.environ.get("VOXTERM_DEBUG"):
+        if os.environ.get("VOICETTY_DEBUG"):
             self.log(f"input {data!r}")
         if self.state is State.RECORDING and data == ESC:
             self.cancel()
@@ -560,11 +560,11 @@ class Session:
                  f"model={self.cfg.model} device={self.cfg.input_device}")
         pid, self.master_fd = pty.fork()
         if pid == 0:  # child
-            os.environ["VOXTERM"] = "1"
+            os.environ["VOICETTY"] = "1"
             try:
                 os.execvp(argv[0], argv)
             except OSError as e:
-                os.write(2, f"voxterm: cannot run {argv[0]}: {e.strerror}\r\n".encode())
+                os.write(2, f"voicetty: cannot run {argv[0]}: {e.strerror}\r\n".encode())
             os._exit(127)
 
         self.child_pid = pid
@@ -690,7 +690,7 @@ class Session:
 
 
 def run(argv: list[str], cfg: Config) -> int:
-    if os.environ.get("VOXTERM") == "1":
-        sys.stderr.write("voxterm: already running inside voxterm; starting the command directly\n")
+    if os.environ.get("VOICETTY") == "1":
+        sys.stderr.write("voicetty: already running inside voicetty; starting the command directly\n")
         os.execvp(argv[0], argv)
     return Session(cfg).run(argv)

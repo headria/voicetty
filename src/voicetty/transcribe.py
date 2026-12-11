@@ -80,7 +80,7 @@ def _whisper_cpp(wav: str, cfg: Config) -> str:
         raise TranscribeError("whisper-cli not found (macOS: brew install whisper-cpp)")
     model = whisper_cpp_model_path(cfg.model)
     if not model.is_file():
-        raise TranscribeError(f"model not found: {model} (run: voxterm setup --model {cfg.model})")
+        raise TranscribeError(f"model not found: {model} (run: voicetty setup --model {cfg.model})")
     lang = cfg.language or "auto"
     if model.name.endswith(".en.bin"):
         lang = "en"  # English-only models cannot detect or speak other languages
@@ -100,7 +100,7 @@ def _faster_whisper(wav: str, cfg: Config) -> str:
     try:
         from faster_whisper import WhisperModel  # type: ignore
     except ImportError as e:
-        raise TranscribeError("faster-whisper not installed (pip install 'voxterm[faster-whisper]')") from e
+        raise TranscribeError("faster-whisper not installed (pip install 'voicetty[faster-whisper]')") from e
     model = _fw_cache.get(cfg.model)
     if model is None:
         model = _fw_cache[cfg.model] = WhisperModel(cfg.model, compute_type="int8")
@@ -112,7 +112,7 @@ def _faster_whisper(wav: str, cfg: Config) -> str:
 def _openai(wav: str, cfg: Config) -> str:
     key = cfg.api_key()
     if not key:
-        raise TranscribeError(f"no API key: set ${cfg.api_key_env} or $VOXTERM_API_KEY")
+        raise TranscribeError(f"no API key: set ${cfg.api_key_env} or $VOICETTY_API_KEY")
     model = cfg.model if cfg.model not in KNOWN_MODELS else "whisper-1"
     fields = {"model": model, "response_format": "json"}
     if cfg.language not in ("", "auto"):

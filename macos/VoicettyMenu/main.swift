@@ -1,5 +1,5 @@
-// voxterm menu bar app: a microphone in the menu bar plus global shortcuts that control the
-// most recently used voxterm session (through its control socket). The session does the
+// voicetty menu bar app: a microphone in the menu bar plus global shortcuts that control the
+// most recently used voicetty session (through its control socket). The session does the
 // recording, live typing and transcription; this app is only a remote control and indicator.
 //
 //   ⌃⌥Space   start / stop dictation
@@ -9,7 +9,7 @@
 import Carbon
 import Cocoa
 
-// MARK: - Talking to voxterm sessions
+// MARK: - Talking to voicetty sessions
 
 struct Session {
     let pid: Int
@@ -24,7 +24,7 @@ enum Sessions {
         let env = ProcessInfo.processInfo.environment["XDG_STATE_HOME"]
         let base = env.map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/state")
-        return base.appendingPathComponent("voxterm/sessions")
+        return base.appendingPathComponent("voicetty/sessions")
     }
 
     /// Running sessions, most recently used first. Stale sockets are removed.
@@ -128,7 +128,7 @@ final class HotKeys {
         var failed: [HotKey] = []
         for key in [HotKey.toggle, .send, .cancel] {
             var ref: EventHotKeyRef?
-            let id = EventHotKeyID(signature: OSType(0x564F_5854) /* 'VOXT' */, id: key.rawValue)
+            let id = EventHotKeyID(signature: OSType(0x564F_4943) /* 'VOIC' */, id: key.rawValue)
             let status = RegisterEventHotKey(UInt32(key.combo.key), UInt32(key.combo.mods), id,
                                              GetApplicationEventTarget(), 0, &ref)
             if status == noErr { refs.append(ref) } else { failed.append(key) }
@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             default: return ("mic", nil, "")
             }
         }()
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "voxterm")
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "voicetty")
         button.image?.isTemplate = tint == nil
         button.contentTintColor = tint
         button.title = title
@@ -213,8 +213,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 menu.addItem(disabled("\(sessionCount) sessions: shortcuts go to the last one you typed in"))
             }
         } else {
-            menu.addItem(disabled("No voxterm session running"))
-            menu.addItem(disabled("Run `voxterm` in a terminal, then use \(HotKey.toggle.combo.label)"))
+            menu.addItem(disabled("No voicetty session running"))
+            menu.addItem(disabled("Run `voicetty` in a terminal, then use \(HotKey.toggle.combo.label)"))
         }
         if !failedKeys.isEmpty {
             menu.addItem(.separator())
@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(action("Open Log", "", #selector(openLog)))
-        menu.addItem(action("Quit voxterm Menu", "", #selector(quit)))
+        menu.addItem(action("Quit voicetty Menu", "", #selector(quit)))
     }
 
     private func disabled(_ title: String) -> NSMenuItem {
@@ -244,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func cancelAction() { hotKey(.cancel) }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func openLog() {
-        let log = Sessions.dir.deletingLastPathComponent().appendingPathComponent("voxterm.log")
+        let log = Sessions.dir.deletingLastPathComponent().appendingPathComponent("voicetty.log")
         NSWorkspace.shared.open(log)
     }
 }

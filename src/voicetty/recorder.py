@@ -53,7 +53,7 @@ class Recorder:
 
     # -- lifecycle --------------------------------------------------------------
     def start(self) -> None:
-        fd, self.path = tempfile.mkstemp(prefix="voxterm-", suffix=".wav")
+        fd, self.path = tempfile.mkstemp(prefix="voicetty-", suffix=".wav")
         os.close(fd)
         if self.cfg.recorder == "fake":
             _write_silence(self.path, 1.0)
@@ -107,7 +107,7 @@ class Recorder:
         pcm = pcm[: len(pcm) & ~1]
         if len(pcm) < 16000:  # under half a second
             return None
-        fd, snap = tempfile.mkstemp(prefix="voxterm-live-", suffix=".wav")
+        fd, snap = tempfile.mkstemp(prefix="voicetty-live-", suffix=".wav")
         os.close(fd)
         with wave.open(snap, "wb") as w:
             w.setnchannels(1)

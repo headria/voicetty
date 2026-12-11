@@ -33,10 +33,10 @@ def _read_until(fd, needle, timeout=5.0):
 def test_dictation_reaches_child():
     pid, fd = pty.fork()
     if pid == 0:
-        env = dict(os.environ, PYTHONPATH=os.path.abspath(SRC), VOXTERM_BACKEND="fake", VOXTERM_RECORDER="fake",
-                   VOXTERM_FAKE_TEXT="echo hello world", VOXTERM_SOUNDS="0", VOXTERM_CONFIG="/nonexistent")
-        env.pop("VOXTERM", None)
-        os.execvpe(sys.executable, [sys.executable, "-m", "voxterm", "cat"], env)
+        env = dict(os.environ, PYTHONPATH=os.path.abspath(SRC), VOICETTY_BACKEND="fake", VOICETTY_RECORDER="fake",
+                   VOICETTY_FAKE_TEXT="echo hello world", VOICETTY_SOUNDS="0", VOICETTY_CONFIG="/nonexistent")
+        env.pop("VOICETTY", None)
+        os.execvpe(sys.executable, [sys.executable, "-m", "voicetty", "cat"], env)
     try:
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         startup = _read_until(fd, b"to talk")
@@ -71,20 +71,20 @@ def test_dictation_reaches_child():
 
 
 def test_ctl_controls_running_session():
-    """`voxterm ctl` finds the session through its socket and starts/sends dictation remotely."""
+    """`voicetty ctl` finds the session through its socket and starts/sends dictation remotely."""
     import pathlib
     import shutil
     import subprocess
     import tempfile
     import threading
     tmp_path = pathlib.Path(tempfile.mkdtemp(dir="/tmp"))  # unix socket paths must stay short
-    env = dict(os.environ, PYTHONPATH=os.path.abspath(SRC), VOXTERM_BACKEND="fake", VOXTERM_RECORDER="fake",
-               VOXTERM_FAKE_TEXT="echo remote", VOXTERM_SOUNDS="0", VOXTERM_CONFIG="/nonexistent",
+    env = dict(os.environ, PYTHONPATH=os.path.abspath(SRC), VOICETTY_BACKEND="fake", VOICETTY_RECORDER="fake",
+               VOICETTY_FAKE_TEXT="echo remote", VOICETTY_SOUNDS="0", VOICETTY_CONFIG="/nonexistent",
                XDG_STATE_HOME=str(tmp_path))
-    env.pop("VOXTERM", None)
+    env.pop("VOICETTY", None)
     pid, fd = pty.fork()
     if pid == 0:
-        os.execvpe(sys.executable, [sys.executable, "-m", "voxterm", "cat"], env)
+        os.execvpe(sys.executable, [sys.executable, "-m", "voicetty", "cat"], env)
 
     # Act like a real terminal: keep reading output while ctl talks to the session.
     output = bytearray()
@@ -110,7 +110,7 @@ def test_ctl_controls_running_session():
         raise AssertionError(f"{needle!r} not seen; got {bytes(output)[-300:]!r}")
 
     def ctl(cmd):
-        return subprocess.run([sys.executable, "-m", "voxterm", "ctl", cmd], env=env,
+        return subprocess.run([sys.executable, "-m", "voicetty", "ctl", cmd], env=env,
                               capture_output=True, text=True).stdout
 
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
@@ -131,7 +131,7 @@ def test_ctl_controls_running_session():
         end = time.time() + 5
         while time.time() < end and not os.waitpid(pid, os.WNOHANG)[0]:
             time.sleep(0.05)
-        assert not list((tmp_path / "voxterm" / "sessions").glob("*.sock"))  # socket cleaned up
+        assert not list((tmp_path / "voicetty" / "sessions").glob("*.sock"))  # socket cleaned up
     finally:
         stop.set()
         t.join(1)

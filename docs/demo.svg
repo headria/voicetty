@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 430" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+  <title>voicetty: speaking a request into Claude Code in a terminal</title>
+  <defs>
+    <style>
+      .dim { fill: #8b949e; }
+      .txt { fill: #e6edf3; }
+      .accent { fill: #d2a8ff; }
+      .cursor { animation: blink 1s steps(1) infinite; }
+      @keyframes blink { 50% { opacity: 0; } }
+      .word { animation: appear 6s infinite backwards; }
+      .w1 { animation-delay: 0.4s; } .w2 { animation-delay: 0.8s; } .w3 { animation-delay: 1.2s; }
+      .w4 { animation-delay: 1.6s; } .w5 { animation-delay: 2.0s; } .w6 { animation-delay: 2.4s; }
+      @keyframes appear { 0% { opacity: 0; } 4% { opacity: 1; } 88% { opacity: 1; } 96% { opacity: 0; } }
+      .bar { animation: level 0.7s ease-in-out infinite alternate; transform-origin: bottom; transform-box: fill-box; }
+      .b2 { animation-delay: 0.15s; } .b3 { animation-delay: 0.3s; } .b4 { animation-delay: 0.45s; }
+      .b5 { animation-delay: 0.1s; } .b6 { animation-delay: 0.35s; }
+      @keyframes level { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+    </style>
+  </defs>
+
+  <!-- window -->
+  <rect x="0" y="0" width="860" height="430" rx="12" fill="#0d1117"/>
+  <rect x="0" y="0" width="860" height="40" rx="12" fill="#161b22"/>
+  <rect x="0" y="28" width="860" height="12" fill="#161b22"/>
+  <circle cx="22" cy="20" r="6.5" fill="#ff5f57"/>
+  <circle cx="44" cy="20" r="6.5" fill="#febc2e"/>
+  <circle cx="66" cy="20" r="6.5" fill="#28c840"/>
+  <text x="430" y="25" text-anchor="middle" class="dim" font-size="13">voicetty claude</text>
+
+  <!-- session -->
+  <text x="24" y="78" class="dim">$ <tspan class="txt">voicetty claude</tspan></text>
+  <text x="24" y="112" class="accent">✻ Claude Code</text>
+  <text x="24" y="136" class="dim">  ~/projects/api</text>
+
+  <rect x="24" y="170" width="812" height="92" rx="8" fill="none" stroke="#30363d"/>
+  <text x="44" y="200" class="txt">❯
+    <tspan class="word w1">Add rate limiting</tspan>
+    <tspan class="word w2">to the login endpoint</tspan>
+  </text>
+  <text x="62" y="226" class="txt">
+    <tspan class="word w3">and write tests</tspan>
+    <tspan class="word w4">for the</tspan>
+    <tspan class="word w5">lockout case</tspan><tspan class="cursor">▋</tspan>
+  </text>
+  <text x="44" y="250" class="dim" font-size="12">words appear while you speak · Enter sends</text>
+
+  <text x="24" y="320" class="dim" font-size="13">🎙  local speech-to-text (whisper.cpp) · nothing leaves your machine · works over ssh</text>
+
+  <!-- status bar -->
+  <rect x="0" y="372" width="860" height="40" fill="#b62324"/>
+  <text x="20" y="398" fill="#ffffff" font-weight="bold">● LIVE 0:04</text>
+  <g fill="#ffffff">
+    <rect class="bar b1" x="150" y="382" width="7" height="22" rx="1"/>
+    <rect class="bar b2" x="161" y="382" width="7" height="22" rx="1"/>
+    <rect class="bar b3" x="172" y="382" width="7" height="22" rx="1"/>
+    <rect class="bar b4" x="183" y="382" width="7" height="22" rx="1"/>
+    <rect class="bar b5" x="194" y="382" width="7" height="22" rx="1"/>
+    <rect class="bar b6" x="205" y="382" width="7" height="22" rx="1"/>
+  </g>
+  <text x="232" y="398" fill="#ffffff">ctrl-] = insert · Enter = send · Esc = cancel</text>
+  <rect x="0" y="412" width="860" height="18" rx="0" fill="#0d1117"/>
+  <rect x="0" y="418" width="860" height="12" rx="12" fill="#0d1117"/>
+</svg>

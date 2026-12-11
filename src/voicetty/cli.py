@@ -20,14 +20,14 @@ from .transcribe import (KNOWN_MODELS, TranscribeError, download_model, find_whi
 SUBCOMMANDS = ("setup", "doctor", "devices", "dictate", "config", "ctl")
 
 USAGE = """\
-voxterm [options] [--] [command ...]   run a command (default: your $SHELL) with voice dictation
-voxterm setup [--model NAME]           download a whisper.cpp model
-voxterm doctor                         check that everything is installed
-voxterm devices                        list microphones
-voxterm dictate [--copy]               record once, print the text (for scripts and keybindings)
-voxterm config                         write a sample config file
-voxterm ctl toggle|start|stop|send|cancel|status
-                                       control the most recently used voxterm session
+voicetty [options] [--] [command ...]   run a command (default: your $SHELL) with voice dictation
+voicetty setup [--model NAME]           download a whisper.cpp model
+voicetty doctor                         check that everything is installed
+voicetty devices                        list microphones
+voicetty dictate [--copy]               record once, print the text (for scripts and keybindings)
+voicetty config                         write a sample config file
+voicetty ctl toggle|start|stop|send|cancel|status
+                                       control the most recently used voicetty session
 """
 
 
@@ -39,7 +39,7 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("-b", "--backend", choices=["whisper-cpp", "faster-whisper", "openai", "fake"])
     p.add_argument("-m", "--model", help="model name or path (default base.en)")
     p.add_argument("-l", "--language", help='spoken language, e.g. "en", "fa", or "auto"')
-    p.add_argument("-d", "--device", dest="input_device", help="microphone (see: voxterm devices)")
+    p.add_argument("-d", "--device", dest="input_device", help="microphone (see: voicetty devices)")
 
 
 def _apply(cfg: config.Config, ns: argparse.Namespace) -> config.Config:
@@ -59,10 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] in SUBCOMMANDS:
         return globals()["cmd_" + argv[0]](argv[1:])
 
-    p = argparse.ArgumentParser(prog="voxterm", usage=USAGE,
+    p = argparse.ArgumentParser(prog="voicetty", usage=USAGE,
                                 description="Push-to-talk voice dictation for any terminal.")
     _common(p)
-    p.add_argument("--version", action="version", version=f"voxterm {__version__}")
+    p.add_argument("--version", action="version", version=f"voicetty {__version__}")
     p.add_argument("command", nargs=argparse.REMAINDER, help="command to run (default: $SHELL)")
     ns = p.parse_args(argv)
     cfg = _apply(config.load(), ns)
@@ -79,14 +79,14 @@ def main(argv: list[str] | None = None) -> int:
 
     from .wrapper import run
     key = cfg.hotkey
-    sys.stderr.write(f"voxterm: press {key} to talk, {key} again to insert text, Esc to cancel.\n")
+    sys.stderr.write(f"voicetty: press {key} to talk, {key} again to insert text, Esc to cancel.\n")
     return run(cmd, cfg)
 
 
 # -- subcommands ------------------------------------------------------------------
 
 def cmd_setup(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="voxterm setup", description="Download a whisper.cpp model.")
+    p = argparse.ArgumentParser(prog="voicetty setup", description="Download a whisper.cpp model.")
     p.add_argument("--model", default=None, choices=KNOWN_MODELS,
                    help="tiny/base/small are fast; large-v3-turbo is most accurate (default: config model)")
     ns = p.parse_args(argv)
@@ -113,7 +113,7 @@ def cmd_doctor(argv: list[str]) -> int:
         print(("  ✓ " + good) if cond else ("  ✗ " + bad))
         ok = ok and cond
 
-    print(f"voxterm {__version__}  (config: {config.CONFIG_FILE}{'' if config.CONFIG_FILE.exists() else ', not created'})")
+    print(f"voicetty {__version__}  (config: {config.CONFIG_FILE}{'' if config.CONFIG_FILE.exists() else ', not created'})")
     print(f"  hotkey={cfg.hotkey} backend={cfg.backend} model={cfg.model} language={cfg.language} "
           f"recorder={cfg.recorder} device={cfg.input_device}")
     try:
@@ -129,7 +129,7 @@ def cmd_doctor(argv: list[str]) -> int:
         exe = find_whisper_cli(cfg)
         check(bool(exe), f"whisper-cli found: {exe}", "whisper-cli missing: brew install whisper-cpp")
         m = whisper_cpp_model_path(cfg.model)
-        check(m.is_file(), f"model found: {m}", f"model missing: voxterm setup --model {cfg.model}")
+        check(m.is_file(), f"model found: {m}", f"model missing: voicetty setup --model {cfg.model}")
     elif cfg.backend == "faster-whisper":
         try:
             import faster_whisper  # noqa: F401
@@ -141,7 +141,7 @@ def cmd_doctor(argv: list[str]) -> int:
     if sys.platform == "darwin":
         print("  i the first recording asks for microphone access for your terminal app "
               "(System Settings → Privacy & Security → Microphone)")
-    print("\nall good, run: voxterm" if ok else "\nfix the ✗ items above")
+    print("\nall good, run: voicetty" if ok else "\nfix the ✗ items above")
     return 0 if ok else 1
 
 
@@ -152,7 +152,7 @@ def cmd_devices(argv: list[str]) -> int:
 
 
 def cmd_dictate(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="voxterm dictate",
+    p = argparse.ArgumentParser(prog="voicetty dictate",
                                 description="Record until Enter (or --seconds), then print the transcript.")
     _common(p)
     p.add_argument("-s", "--seconds", type=float, help="record a fixed number of seconds")
@@ -183,7 +183,7 @@ def cmd_dictate(argv: list[str]) -> int:
     finally:
         rec.cleanup()
     if not text:
-        print("heard nothing (check the mic with: voxterm devices)", file=sys.stderr)
+        print("heard nothing (check the mic with: voicetty devices)", file=sys.stderr)
         return 1
     print(text)
     if ns.copy:
@@ -250,12 +250,12 @@ def send_command(path: str, cmd: str) -> str:
 
 
 def cmd_ctl(argv: list[str]) -> int:
-    p = argparse.ArgumentParser(prog="voxterm ctl", description="Control a running voxterm session.")
+    p = argparse.ArgumentParser(prog="voicetty ctl", description="Control a running voicetty session.")
     p.add_argument("command", choices=["toggle", "start", "stop", "send", "cancel", "status", "list"])
     ns = p.parse_args(argv)
     socks = sessions()
     if not socks:
-        print("no voxterm session is running", file=sys.stderr)
+        print("no voicetty session is running", file=sys.stderr)
         return 1
     if ns.command == "list":
         for path in socks:
