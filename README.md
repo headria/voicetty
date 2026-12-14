@@ -128,6 +128,20 @@ command line tools; no Accessibility permission needed):
 git clone https://github.com/headria/voicetty && voicetty/macos/build.sh --install
 ```
 
+### iPhone and iPad (preview)
+
+The same push-to-talk, in an SSH terminal on your phone. Speech becomes text **on the device**
+(whisper.cpp), and only text goes over SSH. Tap **Talk**, speak, and watch it type; Enter sends.
+
+<p align="center">
+  <img src="https://cdn.jsdelivr.net/gh/headria/voicetty@main/docs/ios-dictation.png" alt="voicetty on iPhone: a spoken request being typed live at an SSH prompt, with a red LIVE bar, timer and level meter" width="260">
+  &nbsp;&nbsp;
+  <img src="https://cdn.jsdelivr.net/gh/headria/voicetty@main/docs/ios-servers.png" alt="voicetty on iPhone: the list of saved SSH servers" width="260">
+</p>
+
+It's an early preview, not on the App Store yet. Build it with Xcode: see
+[`ios/`](https://github.com/headria/voicetty/tree/main/ios).
+
 ### Scripting
 
 ```bash

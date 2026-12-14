@@ -9,6 +9,12 @@ goes over SSH. Same flow as the desktop voicetty:
 - **Esc** (or ✕) cancels and erases what was typed.
 - The usual terminal keys (Esc, Ctrl, Tab, arrows, `~ | / -`) sit above the keyboard.
 
+<p align="center">
+  <img src="../docs/ios-dictation.png" alt="Live dictation at an SSH prompt" width="260">
+  &nbsp;&nbsp;
+  <img src="../docs/ios-servers.png" alt="Saved servers" width="260">
+</p>
+
 > Status: early preview. Not on the App Store yet; build it yourself with Xcode.
 
 ## Build and run
