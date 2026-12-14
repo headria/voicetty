@@ -50,6 +50,8 @@ Press <kbd>Ctrl</kbd>+<kbd>]</kbd>, talk, and watch your words appear on the pro
   without ever drawing over your program.
 - **Menu bar app and global shortcuts (macOS).** Start and stop dictation from anywhere with
   <kbd>⌃⌥Space</kbd>.
+- **iPhone and iPad app (preview).** An SSH terminal with the same push-to-talk, running whisper.cpp
+  on the phone. See [ios/](https://github.com/headria/voicetty/tree/main/ios).
 - **Safe input.** Transcripts are inserted, never executed until you press Enter. Control characters
   are stripped, so speech can't inject keystrokes.
 - **Tiny.** Pure Python standard library. No dependencies to audit.
@@ -223,6 +225,10 @@ laptop, and only text crosses the wire. If you do install it on a server, it ope
 never runs anything on its own, and its control socket is private to your user. See
 [SECURITY.md](https://github.com/headria/voicetty/blob/main/SECURITY.md) for the full security model.
 
+**iPhone?** There's an early iOS app in
+[ios/](https://github.com/headria/voicetty/tree/main/ios): an SSH terminal where speech is turned into
+text on the phone and only text goes over SSH. It's not on the App Store yet; build it with Xcode.
+
 **Windows?** Not yet (it needs ConPTY support). WSL works like Linux. Contributions welcome!
 
 **The hotkey does nothing.** Your terminal may capture <kbd>Ctrl</kbd>+<kbd>]</kbd>. Try
@@ -239,6 +245,7 @@ your words.
 - [ ] Hold-to-talk on terminals that report key releases (kitty protocol)
 - [ ] Persistent whisper server for even lower latency
 - [ ] Windows (ConPTY)
+- [ ] iPhone app on TestFlight / App Store
 - [ ] Voice commands ("new line", "press enter", "undo that")
 
 ## 🤝 Contributing

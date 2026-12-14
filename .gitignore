@@ -8,3 +8,6 @@ build/
 *.wav
 .DS_Store
 macos/build/
+xcuserdata/
+ios/Packages/*/.build/
+ios/Packages/*/.swiftpm/

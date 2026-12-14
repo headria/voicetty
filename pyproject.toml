@@ -45,7 +45,7 @@ Changelog = "https://github.com/headria/voicetty/blob/main/CHANGELOG.md"
 path = "src/voicetty/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-exclude = ["/macos/build", "/.github", "/docs"]
+exclude = ["/macos/build", "/.github", "/docs", "/ios", "/launch"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/voicetty"]

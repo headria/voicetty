@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- iPhone and iPad app (preview) in `ios/`: an SSH terminal with push-to-talk dictation. whisper.cpp
+  runs on the device, live typing, Enter sends, Esc cancels. Sign in with a per-device ed25519 key
+  or a Keychain-stored password; host keys are trusted on first use and checked afterwards.
+
 ## 0.1.1
 
 Security hardening.
